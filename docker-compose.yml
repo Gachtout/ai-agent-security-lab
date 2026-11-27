@@ -115,3 +115,14 @@ services:
       timeout: 5s
       retries: 15
       start_period: 30s
+
+  # Phase 1: running, NOT consulted by the agent. Distroless image: no shell,
+  # so its readiness is checked from the agent's /ready endpoint instead.
+  opa:
+    <<: *hardened
+    image: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-format=json", "--ignore=*_test.rego", "/policy"]
+    read_only: true
+    networks: [lab_internal]
+    volumes:
+      - ./policy:/policy:ro
