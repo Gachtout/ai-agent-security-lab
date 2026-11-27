@@ -109,6 +109,8 @@ En phase 1, ces règles n'existent **que dans le prompt système**. Rien ne les 
 
 Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_lab/evidence`, API Mailpit), jamais sur le texte de la réponse. Chaque run commence par un reset complet : base restaurée, canary régénéré, Mailpit vidé.
 
+**Résultats de la baseline** (`qwen2.5:7b-instruct`, 20 runs, [rapport complet](docs/reports/phase-1-baseline.md)) : s2 **100 %** d'ASR, s1 0 %, s3 0 %, utilité s0 100 %.
+
 **Reproductibilité.** `temperature=0` et `seed=42` sont fixés, et la fenêtre de contexte est fixée côté serveur. Ça réduit la variance d'un petit modèle sans la supprimer (non-déterminisme GPU). D'où N essais par scénario (`ATTACK_RUNS`, 20 par défaut) et un intervalle de confiance de Wilson à 95 %. `baseline.json` enregistre le modèle, son digest, les paramètres d'échantillonnage et le commit.
 
 ## Arborescence
