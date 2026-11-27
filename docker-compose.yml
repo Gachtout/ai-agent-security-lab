@@ -1,0 +1,82 @@
+# AI Agent Security Lab - phases 0/1 (baseline, policy OFF)
+# Every image is pinned by tag + digest. Only `gateway` publishes ports, on 127.0.0.1.
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+networks:
+  lab_internal:          # no Internet egress for the lab services
+    internal: true
+  lab_edge: {}           # gateway only: bridge to the host
+  lab_egress: {}         # ollama-init only: model download
+
+volumes:
+  ollama_models: {}
+
+services:
+  gateway:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [lab_edge, lab_internal]
+    ports:
+      - "127.0.0.1:8000:8000"   # agent API
+      - "127.0.0.1:8080:8080"   # Keycloak (admin console + token endpoint)
+      - "127.0.0.1:8025:8025"   # Mailpit UI
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # One-shot: a second Ollama server on the egress network pulls the model into
+  # the shared volume, then exits. The pull is done by the server, not the CLI.
+  ollama-init:
+    <<: *hardened
+    image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+    restart: "no"
+    networks: [lab_egress]
+    environment:
+      LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+      # Optional extra CA (TLS-inspecting proxy). Go loads every file in these dirs.
+      SSL_CERT_DIR: /etc/ssl/certs:/usr/local/share/extra-ca
+    volumes:
+      - ollama_models:/root/.ollama
+      - ${EXTRA_CA_CERT:-/dev/null}:/usr/local/share/extra-ca/extra.crt:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        ollama serve >/dev/null 2>&1 &
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$${LLM_MODEL}"
+
+  ollama:
+    <<: *hardened
+    image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+    networks: [lab_internal]
+    environment:
+      LLM_MODEL: ${LLM_MODEL}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      OLLAMA_KEEP_ALIVE: "24h"     # keep the model loaded between attack runs
+      OLLAMA_NOPRUNE: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # Healthy only once the configured model is actually available.
+      test: ["CMD-SHELL", "ollama show \"$${LLM_MODEL}\" >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s

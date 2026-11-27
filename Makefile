@@ -1,0 +1,42 @@
+# AI Agent Security Lab - entry points. Run from WSL2 (Ubuntu) on Windows.
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+-include .env
+export
+
+COMPOSE_FILES := -f docker-compose.yml
+ifeq ($(GPU),1)
+COMPOSE_FILES += -f compose.gpu.yml
+endif
+# Local, untracked overrides (e.g. corporate proxy tweaks)
+ifneq ($(wildcard compose.local.yml),)
+COMPOSE_FILES += -f compose.local.yml
+endif
+COMPOSE := docker compose $(COMPOSE_FILES)
+
+.PHONY: help env up down logs ps test reset attack gpu-check token
+
+help: ## List targets
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+
+env:
+	@test -f .env || { echo "Missing .env: run 'cp .env.example .env' first"; exit 1; }
+
+up: env ## Build and start the lab, wait for every healthcheck
+	$(COMPOSE) up -d --build --wait
+
+down: ## Stop the lab (keeps volumes)
+	$(COMPOSE) --profile siem --profile attack down
+
+logs: ## Follow JSON logs of every service (S=service to filter)
+	$(COMPOSE) logs -f --tail=100 $(S)
+
+ps: ## Show service status and health
+	$(COMPOSE) ps
+
+reset: ## Stop the lab and delete its volumes (models are re-downloaded)
+	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
+
+gpu-check: ## Check that Docker sees the NVIDIA GPU
+	docker run --rm --gpus all ubuntu:24.04 nvidia-smi
