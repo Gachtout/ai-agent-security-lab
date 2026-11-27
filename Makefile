@@ -38,5 +38,8 @@ ps: ## Show service status and health
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
 	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
 
+token: env ## Print an access token (U=alice|bob)
+	@bash identity/get-token.sh $(or $(U),alice)
+
 gpu-check: ## Check that Docker sees the NVIDIA GPU
 	docker run --rm --gpus all ubuntu:24.04 nvidia-smi
