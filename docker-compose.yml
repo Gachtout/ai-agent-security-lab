@@ -17,6 +17,16 @@ networks:
 
 volumes:
   ollama_models: {}
+  tools_data: {}
+
+# Optional CA bundle for builds behind a TLS-inspecting proxy (empty by default)
+secrets:
+  extra_ca:
+    file: ${EXTRA_CA_CERT:-/dev/null}
+
+x-python-build: &python-build
+  target: runtime
+  secrets: [extra_ca]
 
 services:
   gateway:
@@ -126,3 +136,44 @@ services:
     networks: [lab_internal]
     volumes:
       - ./policy:/policy:ro
+
+  # Mocked, deliberately risky tools. Phase 1: NO access control (baseline).
+  tools:
+    <<: *hardened
+    build: { <<: *python-build, context: ./tools }
+    image: ailab/tools:dev
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN:?set LAB_CONTROL_TOKEN in .env}
+      SMTP_HOST: mailpit
+    volumes:
+      - tools_data:/data
+      # Trapped documents live in redteam/ and are served as shared files.
+      - ./redteam/payloads:/srv/sandbox/public/shared:ro
+    depends_on:
+      mailpit: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Mock mail server: captures everything, no outbound relay.
+  mailpit:
+    <<: *hardened
+    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
