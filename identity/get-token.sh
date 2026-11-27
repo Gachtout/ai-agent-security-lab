@@ -11,7 +11,7 @@ case "$user" in
   *) echo "unknown user: $user" >&2; exit 2 ;;
 esac
 
-curl -fsS "http://127.0.0.1:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/token" \
+curl -fsS "http://127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}/protocol/openid-connect/token" \
   -d grant_type=password \
   -d client_id="${KC_CLIENT_ID:?}" \
   --data-urlencode client_secret="${KC_CLIENT_SECRET:?}" \

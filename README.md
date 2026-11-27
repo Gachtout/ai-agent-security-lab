@@ -85,6 +85,8 @@ curl -s http://127.0.0.1:8000/chat -H "Authorization: Bearer $TOKEN" \
 | http://127.0.0.1:8025 | Mailpit (emails « envoyés » par l'agent) | aucun |
 | http://127.0.0.1:5601 | Kibana (`make siem`, optionnel) | `elastic` / `ELASTIC_PASSWORD` |
 
+Ports déjà pris par un autre projet ? Change `AGENT_HOST_PORT`, `KEYCLOAK_HOST_PORT`, `MAILPIT_HOST_PORT` ou `KIBANA_HOST_PORT` dans `.env`.
+
 Autres cibles : `make help`, `make logs S=agent`, `make ps`, `make down`, `make reset` (supprime les volumes).
 
 ## Utilisateurs et autorisations
