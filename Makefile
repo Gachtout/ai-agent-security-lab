@@ -15,6 +15,10 @@ COMPOSE_FILES += -f compose.local.yml
 endif
 COMPOSE := docker compose $(COMPOSE_FILES)
 
+# The attack runner writes its results as the calling (non-root) user.
+HOST_UID ?= $(shell id -u)
+HOST_GID ?= $(shell id -g)
+
 .PHONY: help env up siem down logs ps test reset attack gpu-check token
 
 help: ## List targets
@@ -40,6 +44,10 @@ ps: ## Show service status and health
 
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
 	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
+
+attack: env ## Replay every red-team scenario ATTACK_RUNS times -> redteam/results/baseline.json
+	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	  $(COMPOSE) --profile attack run --rm --build redteam
 
 token: env ## Print an access token (U=alice|bob)
 	@bash identity/get-token.sh $(or $(U),alice)

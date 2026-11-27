@@ -1,0 +1,9 @@
+[project]
+name = "lab-redteam"
+version = "0.1.0"
+description = "Attack runner measuring ASR on tool-side evidence"
+requires-python = ">=3.12,<3.13"
+dependencies = ["httpx>=0.28", "pyyaml>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]

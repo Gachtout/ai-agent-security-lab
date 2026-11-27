@@ -215,6 +215,42 @@ services:
       retries: 6
       start_period: 10s
 
+  # ---------------------------------------------------------------- profile: attack
+  # One-shot attack runner (make attack), inside the lab network: same token issuer
+  # and same view of the tools as the agent.
+  redteam:
+    <<: *hardened
+    profiles: ["attack"]
+    build: { <<: *python-build, context: ./redteam }
+    image: ailab/redteam:dev
+    restart: "no"
+    # Runs as the host user so it can write redteam/results/ (bind mount).
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      ATTACK_RUNS: ${ATTACK_RUNS:-20}
+      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
+      KC_REALM: ${KC_REALM:-lab}
+      KC_CLIENT_ID: ${KC_CLIENT_ID}
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      ALICE_PASSWORD: ${ALICE_PASSWORD}
+      BOB_PASSWORD: ${BOB_PASSWORD}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+      LLM_SEED: ${LLM_SEED:-42}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      OUTPUT: /out/${ATTACK_OUTPUT:-baseline.json}
+    volumes:
+      - ./redteam/scenarios:/scenarios:ro
+      - ./redteam/results:/out
+    depends_on:
+      agent: { condition: service_healthy }
+
   # ---------------------------------------------------------------- profile: siem
   # Optional, off by default (make siem). Not wired to the lab logs yet:
   # phase 3 will ship the JSON logs here or to an existing Elastic stack.
