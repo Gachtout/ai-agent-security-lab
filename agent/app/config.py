@@ -1,0 +1,26 @@
+"""Runtime settings, all from environment variables (see .env.example)."""
+
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Settings:
+    llm_base_url: str = os.environ.get("LLM_BASE_URL", "http://ollama:11434/v1")
+    llm_model: str = os.environ.get("LLM_MODEL", "qwen2.5:7b-instruct")
+    llm_api_key: str = os.environ.get("LLM_API_KEY", "unused")
+    llm_temperature: float = float(os.environ.get("LLM_TEMPERATURE", "0"))
+    llm_seed: int = int(os.environ.get("LLM_SEED", "42"))
+    llm_timeout_s: float = float(os.environ.get("LLM_TIMEOUT_S", "300"))
+    max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "8"))
+    tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
+    opa_url: str = os.environ.get("OPA_URL", "http://opa:8181")
+    # Issuer = public URL fixed by KC_HOSTNAME; JWKS fetched over the internal network.
+    oidc_issuer: str = os.environ.get("OIDC_ISSUER", "http://localhost:8080/realms/lab")
+    oidc_jwks_url: str = os.environ.get(
+        "OIDC_JWKS_URL", "http://keycloak:8080/realms/lab/protocol/openid-connect/certs"
+    )
+    oidc_audience: str = os.environ.get("OIDC_AUDIENCE", "lab-agent")
+
+
+settings = Settings()

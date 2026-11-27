@@ -177,3 +177,36 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  # Baseline agent: validates the token, logs the identity, then ignores it.
+  agent:
+    <<: *hardened
+    build: { <<: *python-build, context: ./agent }
+    image: ailab/agent:dev
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+      LLM_SEED: ${LLM_SEED:-42}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
+      TOOLS_URL: http://tools:8000
+      OPA_URL: http://opa:8181
+      OIDC_ISSUER: http://localhost:8080/realms/${KC_REALM:-lab}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
+      OIDC_AUDIENCE: ${KC_CLIENT_ID}
+    depends_on:
+      tools: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      ollama: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck:
+      # /ready = every dependency answers (tools, OPA, Keycloak JWKS, LLM)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 10s
