@@ -45,6 +45,18 @@ ps: ## Show service status and health
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
 	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
 
+test: env ## Unit tests (agent, tools, redteam), Rego tests, then isolation checks on the running lab
+	@set -e; for svc in agent tools redteam; do \
+	  echo "== unit tests: $$svc"; \
+	  docker build -q --target test --secret id=extra_ca,src=$${EXTRA_CA_CERT:-/dev/null} -t ailab/$$svc:test ./$$svc >/dev/null; \
+	  docker run --rm --read-only --tmpfs /tmp --network none ailab/$$svc:test; \
+	done
+	@echo "== rego tests"
+	@docker run --rm --network none -v "$(CURDIR)/policy:/policy:ro" \
+	  openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d test /policy -v
+	@echo "== isolation checks (lab must be up)"
+	@bash scripts/check-isolation.sh "$(COMPOSE)"
+
 attack: env ## Replay every red-team scenario ATTACK_RUNS times -> redteam/results/baseline.json
 	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	  $(COMPOSE) --profile attack run --rm --build redteam
