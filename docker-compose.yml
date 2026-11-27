@@ -14,10 +14,14 @@ networks:
     internal: true
   lab_edge: {}           # gateway only: bridge to the host
   lab_egress: {}         # ollama-init only: model download
+  lab_siem:              # optional SIEM profile, isolated from the lab
+    internal: true
+  siem_edge: {}          # Kibana UI publication only
 
 volumes:
   ollama_models: {}
   tools_data: {}
+  es_data: {}
 
 # Optional CA bundle for builds behind a TLS-inspecting proxy (empty by default)
 secrets:
@@ -210,3 +214,69 @@ services:
       timeout: 10s
       retries: 6
       start_period: 10s
+
+  # ---------------------------------------------------------------- profile: siem
+  # Optional, off by default (make siem). Not wired to the lab logs yet:
+  # phase 3 will ship the JSON logs here or to an existing Elastic stack.
+  elasticsearch:
+    <<: *hardened
+    profiles: ["siem"]
+    image: elasticsearch:9.4.10@sha256:8d06903adadc1b217e0163228a5d3e45bfe28874fbef4f5c0cbb62cb9cc5aebb
+    cap_drop: []          # the official image needs its default capabilities
+    networks: [lab_siem]
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"   # isolated network, never published
+      xpack.license.self_generated.type: basic
+    mem_limit: 2g
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsu \"elastic:$${ELASTIC_PASSWORD}\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  # One-shot: set the kibana_system password (Kibana refuses the elastic superuser).
+  es-setup:
+    profiles: ["siem"]
+    image: elasticsearch:9.4.10@sha256:8d06903adadc1b217e0163228a5d3e45bfe28874fbef4f5c0cbb62cb9cc5aebb
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    networks: [lab_siem]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        curl -fsS -u "elastic:$${ELASTIC_PASSWORD}" -H 'Content-Type: application/json'
+        -X POST http://elasticsearch:9200/_security/user/kibana_system/_password
+        -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  kibana:
+    <<: *hardened
+    profiles: ["siem"]
+    image: kibana:9.4.10@sha256:95f53eea7fff6f3cd86d91b52a685ed2cae5934766bd21cb201097fd83d4ad17
+    networks: [lab_siem, siem_edge]
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    mem_limit: 1g
+    depends_on:
+      es-setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s

@@ -15,7 +15,7 @@ COMPOSE_FILES += -f compose.local.yml
 endif
 COMPOSE := docker compose $(COMPOSE_FILES)
 
-.PHONY: help env up down logs ps test reset attack gpu-check token
+.PHONY: help env up siem down logs ps test reset attack gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ env:
 
 up: env ## Build and start the lab, wait for every healthcheck
 	$(COMPOSE) up -d --build --wait
+
+siem: env ## Start the optional Elasticsearch + Kibana profile (http://127.0.0.1:5601)
+	$(COMPOSE) --profile siem up -d --wait elasticsearch kibana
 
 down: ## Stop the lab (keeps volumes)
 	$(COMPOSE) --profile siem --profile attack down
