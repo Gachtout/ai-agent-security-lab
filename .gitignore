@@ -1,0 +1,28 @@
+# Local configuration (copy from .env.example)
+.env
+compose.override.yml
+compose.local.yml
+
+# Runtime data and logs
+data/
+logs/
+*.log
+*.sqlite
+*.db
+
+# Red-team results: only the committed baseline is tracked
+redteam/results/*.json
+!redteam/results/baseline.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

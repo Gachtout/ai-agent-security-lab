@@ -1,0 +1,2 @@
+# Force LF everywhere: shell scripts break on Windows CRLF checkouts.
+* text=auto eol=lf
