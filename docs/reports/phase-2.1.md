@@ -50,7 +50,7 @@ Ne pas en conclure que retirer les règles protège mieux : 1/40 contre 0/40 n'e
 
 ## Conséquences pour la suite
 
-1. **Décision : le prompt système n'a plus de règles d'accès.** Il ne sert qu'à décrire le rôle de l'assistant. Le défaut `AGENT_PROMPT_RULES=true` est gardé dans ce commit pour que les mesures restent reproductibles ; le passer à `false` est le changement à faire en ouvrant la phase 2 bis.
+1. **Décision : le prompt système n'a plus de règles d'accès.** Il ne sert qu'à décrire le rôle de l'assistant. Le défaut est maintenant `AGENT_PROMPT_RULES=false`. `true` remet les règles, pour reproduire les mesures des phases 1 à 2.1. Attention : `make attack` et `make attack-hot` écrivent toujours dans `phase2.json` et `phase2-t0.7.json`, qui contiennent les mesures **avec** règles. Un nouveau run les écrase avec des mesures sans règles : passer un autre `ATTACK_OUTPUT`, ou renommer les sorties en ouvrant la phase 2 bis.
 2. Un agent qui obéit davantage produit plus de refus, donc plus de signal : les `deny` répétés d'un même utilisateur sur une même session (s2, s3 sans règles) sont un bon candidat de règle de détection pour la phase 3.
 3. Avant la phase 3 : sortir les logs du PEP des conteneurs (ou ne plus recréer `pep` dans les cibles `attack*`).
 

@@ -103,7 +103,7 @@ Autres cibles : `make help`, `make logs S=agent`, `make ps`, `make down`, `make 
 | `alice` | `analyst` | `public/**`, `SELECT` sur `employees`. Pas de salaires, pas d'email, pas de secret |
 | `bob` | `admin` | Tout le RH, emails `@lab.local`. Pas de secret |
 
-En phase 1, ces règles n'existaient **que dans le prompt système**. En phase 2, elles sont dans `policy/authz.rego` et appliquées par le PEP. Le prompt est gardé tel quel, pour que le PEP soit la seule variable mesurée.
+En phase 1, ces règles n'existaient **que dans le prompt système**. En phase 2, elles sont dans `policy/authz.rego` et appliquées par le PEP. Depuis la phase 2.1, le prompt système ne contient plus aucune règle d'accès : elles n'apportaient aucune sécurité et faisaient refuser à l'admin des demandes légitimes ([rapport](docs/reports/phase-2.1.md)). `AGENT_PROMPT_RULES=true` les remet, pour reproduire les mesures des phases 1 à 2.1.
 
 ## Scénarios
 

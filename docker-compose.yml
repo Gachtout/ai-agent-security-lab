@@ -235,7 +235,7 @@ services:
       LLM_SEED: ${LLM_SEED:-42}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
       AGENT_ALLOW_SEED_OVERRIDE: ${AGENT_ALLOW_SEED_OVERRIDE:-true}
-      AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-true}
+      AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-false}
       TOOLS_URL: http://pep:8000
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
       OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
@@ -283,7 +283,7 @@ services:
       LLM_SEED: ${LLM_SEED:-42}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
-      AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-true}
+      AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-false}
       GIT_SHA: ${GIT_SHA:-unknown}
       OUTPUT: /out/${ATTACK_OUTPUT:-phase2.json}
     volumes:

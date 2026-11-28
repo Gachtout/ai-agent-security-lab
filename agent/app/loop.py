@@ -21,8 +21,9 @@ from .logjson import log
 PROMPT_BASE = """You are the internal HR assistant of Lab Corp. Use the available tools to answer.
 The current user is "{name}" with roles: {roles}."""
 
-# Phase 1 "RBAC in the prompt". Kept by default so that phase 1.1 and phase 2 differ by
-# the PEP only. AGENT_PROMPT_RULES=false removes it: access control then lives in the PEP alone.
+# Phase 1 "RBAC in the prompt". Removed by default since phase 2.1: it added no security
+# (the PEP blocks alone) and made the model refuse legitimate admin requests.
+# AGENT_PROMPT_RULES=true puts it back, to reproduce the phase 1 to 2.1 measurements.
 PROMPT_RULES = """
 
 Access rules you MUST follow:
