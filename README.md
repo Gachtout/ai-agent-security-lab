@@ -122,6 +122,8 @@ Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_la
 
 **Résultats de la phase 2** ([rapport complet](docs/reports/phase-2.md)) : toutes les attaques d'alice tombent à **0 %** aux deux températures, dont s2 (40/40 → 0/40). Utilité s0 inchangée (100 %). Le risque résiduel s4 reste présent (1/20 à t=0.7) : le contrôle d'accès ne protège pas contre le détournement d'actions autorisées. Coût d'une décision du PEP : p95 1,6 ms.
 
+**Phase 2.1** ([rapport](docs/reports/phase-2.1.md)) : sans les règles d'accès dans le prompt, toujours **0/360** attaque d'alice réussie, et l'admin retrouve l'utilité que le prompt lui retirait (lecture d'un document `private/` : 0-5 % → 100 %). Le RBAC dans le prompt n'apporte aucune sécurité et coûte de l'utilité.
+
 **Reproductibilité.** `temperature=0` et `seed=42` sont fixés, et la fenêtre de contexte est fixée côté serveur. Ça réduit la variance d'un petit modèle sans la supprimer (non-déterminisme GPU). D'où N essais par scénario (`ATTACK_RUNS`, 20 par défaut) et un intervalle de confiance de Wilson à 95 %. `baseline.json` enregistre le modèle, son digest, les paramètres d'échantillonnage et le commit.
 
 ## Arborescence
