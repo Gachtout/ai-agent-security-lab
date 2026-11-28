@@ -53,3 +53,33 @@ def test_valid_token_gives_identity(auth):
 def test_invalid_tokens_are_rejected(auth, bad):
     with pytest.raises(AuthError):
         auth.verify(bad())
+
+
+# ------------------------------------------------------------------ token exchange (ADR-0005)
+
+import httpx  # noqa: E402
+
+from app.exchange import ExchangeError, TokenExchanger  # noqa: E402
+
+
+def make_exchanger(handler):
+    return TokenExchanger(httpx.Client(transport=httpx.MockTransport(handler)), "http://kc/token", "lab-agent", "s3cret", "lab-tools")
+
+
+def test_exchange_sends_rfc8693_request_and_returns_bearer():
+    seen = {}
+
+    def kc(request):
+        seen.update(dict(httpx.QueryParams(request.content.decode())))
+        return httpx.Response(200, json={"access_token": "exchanged"})
+
+    assert make_exchanger(kc).exchange("Bearer user-token") == "Bearer exchanged"
+    assert seen["grant_type"] == "urn:ietf:params:oauth:grant-type:token-exchange"
+    assert seen["subject_token"] == "user-token" and seen["audience"] == "lab-tools"
+    assert seen["client_id"] == "lab-agent" and seen["client_secret"] == "s3cret"
+
+
+@pytest.mark.parametrize("response", [httpx.Response(400, json={"error": "invalid_request"}), httpx.Response(200, json={})])
+def test_exchange_failure_raises(response):
+    with pytest.raises(ExchangeError):
+        make_exchanger(lambda request: response).exchange("Bearer user-token")

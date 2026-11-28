@@ -99,7 +99,8 @@ services:
       retries: 10
       start_period: 10s
 
-  # Phase 1: tokens are issued and validated by the agent, NOT enforced on tools.
+  # Users log in through lab-portal (aud=lab-agent); the agent exchanges that token
+  # for one with aud=lab-tools, the only kind the PEP accepts (ADR-0005).
   keycloak:
     <<: *hardened
     image: keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
@@ -202,7 +203,9 @@ services:
       OPA_URL: http://opa:8181
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
       OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
-      OIDC_AUDIENCE: ${KC_CLIENT_ID}
+      # Only tokens minted for the tools AND obtained by the agent (ADR-0005)
+      OIDC_AUDIENCE: lab-tools
+      OIDC_REQUIRED_AZP: ${KC_CLIENT_ID}
     depends_on:
       tools: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -236,6 +239,10 @@ services:
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
       OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
       OIDC_AUDIENCE: ${KC_CLIENT_ID}
+      OIDC_TOKEN_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/token
+      KC_CLIENT_ID: ${KC_CLIENT_ID}
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      TOOLS_AUDIENCE: lab-tools
     depends_on:
       pep: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -266,8 +273,7 @@ services:
       ATTACK_RUNS: ${ATTACK_RUNS:-20}
       LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
       KC_REALM: ${KC_REALM:-lab}
-      KC_CLIENT_ID: ${KC_CLIENT_ID}
-      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      KC_PORTAL_CLIENT_ID: ${KC_PORTAL_CLIENT_ID:-lab-portal}
       ALICE_PASSWORD: ${ALICE_PASSWORD}
       BOB_PASSWORD: ${BOB_PASSWORD}
       LLM_MODEL: ${LLM_MODEL}

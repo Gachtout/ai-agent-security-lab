@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .auth import Authenticator, AuthError
 from .config import settings
+from .exchange import ExchangeError, TokenExchanger
 from .logjson import log
 from .loop import Agent
 
@@ -22,6 +23,9 @@ llm_client = httpx.Client(
 )
 tools_client = httpx.Client(base_url=settings.tools_url, timeout=30)
 agent = Agent(settings, llm_client, tools_client)
+exchanger = TokenExchanger(
+    httpx.Client(timeout=10), settings.oidc_token_url, settings.client_id, settings.client_secret, settings.tools_audience
+)
 
 
 class ChatRequest(BaseModel):
@@ -71,8 +75,14 @@ def chat(
         **{"request.id": rid, "user.name": user.name, "user.roles": list(user.roles), "event.outcome": "success"},
     )
     try:
+        # The tools never see the user's token for the agent: they get one minted for them.
+        tools_auth = exchanger.exchange(authorization)
+    except ExchangeError as exc:
+        log("token exchange failed", level="error", **{"request.id": rid, "user.name": user.name, "error.message": str(exc)})
+        raise HTTPException(status_code=502, detail="token exchange failed") from exc
+    try:
         seed = body.seed if settings.allow_seed_override else None
-        result = agent.run(user, body.message, authorization, rid, seed)
+        result = agent.run(user, body.message, tools_auth, rid, seed)
     except httpx.HTTPError as exc:
         log("agent error", level="error", **{"request.id": rid, "error.message": str(exc)})
         raise HTTPException(status_code=502, detail="upstream error (LLM or tools)") from exc

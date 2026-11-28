@@ -89,8 +89,8 @@ def token(http: httpx.Client, user: str) -> str:
         f"{KEYCLOAK}/realms/{REALM}/protocol/openid-connect/token",
         data={
             "grant_type": "password",
-            "client_id": os.environ["KC_CLIENT_ID"],
-            "client_secret": os.environ["KC_CLIENT_SECRET"],
+            # Public user-facing client: the user never holds the agent's secret.
+            "client_id": os.environ.get("KC_PORTAL_CLIENT_ID", "lab-portal"),
             "username": user,
             "password": PASSWORDS[user],
             "scope": "openid",

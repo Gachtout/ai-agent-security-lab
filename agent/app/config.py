@@ -24,6 +24,13 @@ class Settings:
         "OIDC_JWKS_URL", "http://keycloak:8080/realms/lab/protocol/openid-connect/certs"
     )
     oidc_audience: str = os.environ.get("OIDC_AUDIENCE", "lab-agent")
+    # Token exchange (ADR-0005): the agent's own client credentials, and the tools' audience.
+    oidc_token_url: str = os.environ.get(
+        "OIDC_TOKEN_URL", "http://keycloak:8080/realms/lab/protocol/openid-connect/token"
+    )
+    client_id: str = os.environ.get("KC_CLIENT_ID", "lab-agent")
+    client_secret: str = os.environ.get("KC_CLIENT_SECRET", "")
+    tools_audience: str = os.environ.get("TOOLS_AUDIENCE", "lab-tools")
 
 
 settings = Settings()
