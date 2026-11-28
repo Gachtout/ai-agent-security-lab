@@ -206,6 +206,9 @@ services:
       # Only tokens minted for the tools AND obtained by the agent (ADR-0005)
       OIDC_AUDIENCE: lab-tools
       OIDC_REQUIRED_AZP: ${KC_CLIENT_ID}
+      # Flow control (ADR-0006): confirmations need a token from the lab-confirm client
+      CONFIRM_AUDIENCE: lab-confirm
+      CONFIRM_AZP: lab-confirm
     depends_on:
       tools: { condition: service_healthy }
       keycloak: { condition: service_healthy }
