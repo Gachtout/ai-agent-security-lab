@@ -294,3 +294,12 @@ def test_confirmation_fails_closed_when_opa_is_down(client, rec):
     rec.opa_status = 500
     assert client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=confirm_token()).status_code == 403
     assert "/tools/send_email" not in [c["path"] for c in rec.tool_calls]
+
+
+def test_a_retried_call_reuses_the_parked_one(client, rec):
+    session = bearer("bob", ("admin",))
+    first = park_a_mail(client, rec, session)["decision"]["pending"]
+    again = call(client, "send_email", session, to="team@lab.local", subject="other", body="retry").json()
+    assert again["decision"]["pending"] == first  # one confirmation per request, not one per retry
+    other_request = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    assert other_request != first

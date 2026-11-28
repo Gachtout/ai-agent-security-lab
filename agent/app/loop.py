@@ -163,4 +163,4 @@ class Agent:
 
 
 def _pending(traces: list[ToolTrace]) -> list[str]:
-    return [t.pending for t in traces if t.pending]
+    return list(dict.fromkeys(t.pending for t in traces if t.pending))  # unique, in order

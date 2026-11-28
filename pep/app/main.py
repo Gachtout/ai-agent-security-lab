@@ -179,9 +179,9 @@ def build_app(
         except PolicyUnavailable as exc:
             allow, reason = False, f"policy_unavailable: {exc}"  # fail closed
 
-        parked = None
+        parked, reused = None, False
         if confirm:
-            parked = pending.create(subject=user.subject, user_name=user.name, tool=name, args=args, session_key=session_key, labels=labels, request_id=rid)
+            parked, reused = pending.create(subject=user.subject, user_name=user.name, tool=name, args=args, session_key=session_key, labels=labels, request_id=rid)
 
         log(
             "policy decision",
@@ -200,6 +200,7 @@ def build_app(
                 "decision.reason": reason,  # full reason: logs only, never sent to the LLM
                 "decision.confirm": bool(parked),
                 "pending.ref": parked.ref if parked else None,
+                "pending.reused": reused,
                 "policy.obligations": obligations,
                 "event.duration_ms": round((time.monotonic() - started) * 1000, 2),
             },

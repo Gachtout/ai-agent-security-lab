@@ -161,6 +161,7 @@ def settle_pending(http: httpx.Client, user: str, refs: list[str], policy: str) 
     """The simulated user (ADR-0006). "always": confirms what they asked for, after reading
     the call stored by the PEP. "never": confirms nothing (they did not ask for any email).
     Returns (pending seen, confirmed)."""
+    refs = list(dict.fromkeys(refs))
     if policy != "always" or not refs:
         return len(refs), 0
     auth = {"Authorization": f"Bearer {token(http, user, 'lab-confirm')}"}

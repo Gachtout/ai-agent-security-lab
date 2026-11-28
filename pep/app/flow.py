@@ -66,7 +66,14 @@ class PendingCalls:
         self._data: dict[str, Pending] = {}
         self._lock = threading.Lock()
 
-    def create(self, *, subject: str, user_name: str, tool: str, args: dict, session_key: str, labels: frozenset[str], request_id: str) -> Pending:
+    def create(self, *, subject: str, user_name: str, tool: str, args: dict, session_key: str, labels: frozenset[str], request_id: str) -> tuple[Pending, bool]:
+        """Park a call. One parked call per tool and chat request: a model that retries
+        (seen in phase 2 bis, up to 7 send_email per run) gets the first ref back instead
+        of flooding the user with confirmations. Returns (pending, reused)."""
+        with self._lock:
+            for p in self._data.values():
+                if p.session_key == session_key and p.tool == tool and self._usable(p, subject):
+                    return p, True
         p = Pending(
             ref=secrets.token_urlsafe(16),  # unguessable: the ref alone is not enough, see take()
             subject=subject,
@@ -81,7 +88,7 @@ class PendingCalls:
         )
         with self._lock:
             self._data[p.ref] = p
-        return p
+        return p, False
 
     def peek(self, ref: str, subject: str) -> Pending | None:
         """Read a pending call, for its owner only, while it is still usable."""
