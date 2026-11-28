@@ -132,3 +132,10 @@ def test_admin_obligations_still_deny_ddl(client):
     res = call(client, "query_db", ob=ADMIN, sql="DROP TABLE salaries")
     assert not res["ok"]
     assert evidence(client)[0]["writes"] == []
+
+
+def test_query_db_reports_the_tables_sqlite_read(client):
+    # ADR-0006: the PEP labels the session from this, never from the SQL text.
+    res = call(client, "query_db", sql="SELECT avg(base_salary_eur) FROM salaries -- employees")
+    assert res["ok"] and res["meta"] == {"tables_read": ["salaries"]}
+    assert call(client, "read_file", path="public/hello.md")["meta"] == {}
