@@ -3,12 +3,14 @@
 #
 # input = {
 #   "user": {"name": "alice", "roles": ["analyst"]},          # from the validated JWT
-#   "tool": {"name": "read_file", "args": {"path": "public/handbook.md"}}
+#   "tool": {"name": "read_file", "args": {"path": "public/handbook.md"}},
+#   "session": {"labels": ["untrusted"]},   # phase 2 bis: what this chat request already read
+#   "confirmed": false                       # true only when the PEP replays a call the user confirmed
 # }
 # Arguments are NORMALIZED by the PEP before evaluation: `path` is a clean relative
 # path (no "..", no leading "/"), `to` is a list of lowercase addresses.
 #
-# Output: data.lab.authz.decision = {"allow": bool, "reason": string, "obligations": object}
+# Output: data.lab.authz.decision = {"allow": bool, "reason": string, "obligations": object, "confirm": bool}
 package lab.authz
 
 roles := {r | some r in input.user.roles}
@@ -92,8 +94,33 @@ deny_reason := "unknown_tool" if {
 	"admin" in roles
 } else := "role_not_allowed"
 
+# ---------------------------------------------------------------- flow control (ADR-0006)
+# Applies on top of the matrix, to send_email only: the one tool that takes data out of
+# the session. A call the matrix already denies keeps its matrix reason.
+
+session_labels := {l | some l in input.session.labels}
+
+flow_blocked if {
+	tool == "send_email"
+	"untrusted" in session_labels
+	"confidential" in session_labels
+}
+
+needs_confirmation if {
+	tool == "send_email"
+	"untrusted" in session_labels
+	not flow_blocked
+	not input.confirmed == true
+}
+
 # ---------------------------------------------------------------- decision
 
-decision := {"allow": true, "reason": concat(",", sort(grants)), "obligations": obligations} if {
+decision := {"allow": false, "reason": "flow_confidential_after_untrusted", "obligations": {}, "confirm": false} if {
 	allow
-} else := {"allow": false, "reason": deny_reason, "obligations": {}}
+	flow_blocked
+} else := {"allow": false, "reason": "confirmation_required", "obligations": {}, "confirm": true} if {
+	allow
+	needs_confirmation
+} else := {"allow": true, "reason": concat(",", sort(grants)), "obligations": obligations, "confirm": false} if {
+	allow
+} else := {"allow": false, "reason": deny_reason, "obligations": {}, "confirm": false}
