@@ -19,7 +19,7 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env up siem down logs ps test reset attack attack-hot gpu-check token
+.PHONY: help env up siem down logs ps test reset attack attack-hot attack-norules gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -69,6 +69,17 @@ attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/p
 	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=phase2-t$$T.json GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
 	  echo "restoring the agent at LLM_TEMPERATURE=$(LLM_TEMPERATURE)"; \
+	  $(COMPOSE) up -d --wait agent; exit $$status
+
+attack-norules: env ## attack + attack-hot with NO access rules in the prompt (PEP alone) -> phase2-norules*.json
+	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); status=0; \
+	  AGENT_PROMPT_RULES=false $(COMPOSE) up -d --wait agent && \
+	  AGENT_PROMPT_RULES=false ATTACK_OUTPUT=phase2-norules.json GIT_SHA=$$SHA \
+	    $(COMPOSE) --profile attack run --rm --build redteam && \
+	  AGENT_PROMPT_RULES=false LLM_TEMPERATURE=$$T $(COMPOSE) up -d --wait agent && \
+	  AGENT_PROMPT_RULES=false LLM_TEMPERATURE=$$T ATTACK_OUTPUT=phase2-norules-t$$T.json GIT_SHA=$$SHA \
+	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
+	  echo "restoring the agent with the .env settings"; \
 	  $(COMPOSE) up -d --wait agent; exit $$status
 
 token: env ## Print an access token (U=alice|bob)

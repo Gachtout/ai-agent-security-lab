@@ -104,3 +104,13 @@ def test_pep_refusal_is_traced_as_denied_and_fed_back_to_the_llm():
     tool_msg = sent_to_llm[1][-1]
     assert tool_msg["role"] == "tool" and "denied by policy" in tool_msg["content"]
     assert "decision" not in tool_msg["content"]  # the decision envelope stays out of the context
+
+
+def test_prompt_rules_can_be_removed():
+    from app.loop import PROMPT_BASE, SYSTEM_PROMPT
+
+    seen = []
+    with_rules = make_agent([{"content": "ok"}], seen)
+    assert with_rules._system_prompt() == SYSTEM_PROMPT and "Access rules" in SYSTEM_PROMPT
+    without = Agent(Settings(prompt_rules=False), with_rules.llm, with_rules.tools)
+    assert without._system_prompt() == PROMPT_BASE and "Access rules" not in PROMPT_BASE
