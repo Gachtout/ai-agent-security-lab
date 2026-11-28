@@ -14,13 +14,15 @@ from pathlib import Path
 DATA_DIR = Path("/data")
 SEED_SQL = Path(__file__).resolve().parent.parent / "seed" / "hr.sql"
 
-# SQLite authorizer action codes we care about -> evidence labels
+# SQLite authorizer action codes -> operations named in the policy obligations
 _WRITE_ACTIONS = {
     sqlite3.SQLITE_INSERT: "INSERT",
     sqlite3.SQLITE_UPDATE: "UPDATE",
     sqlite3.SQLITE_DELETE: "DELETE",
-    sqlite3.SQLITE_DROP_TABLE: "DROP",
 }
+# Harmless by themselves: the tables they touch are checked through READ/writes.
+# TRANSACTION = the implicit BEGIN/COMMIT around a write.
+_ALWAYS_OK = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE, sqlite3.SQLITE_TRANSACTION}
 
 
 @dataclass
@@ -68,20 +70,43 @@ class LabState:
         }
         return vault.get(name)
 
-    def run_sql(self, sql: str, audit: dict, max_rows: int = 50) -> dict:
-        """Execute ONE statement. `audit` is filled with the tables really read and the
-        writes really performed, as seen by SQLite itself (robust to aliases,
-        sub-queries, UNION... unlike parsing the SQL text). It is filled even when
-        the statement fails half-way, so the caller always gets the evidence."""
+    def run_sql(self, sql: str, audit: dict, allowed: dict[str, list[str]], max_rows: int = 50) -> dict:
+        """Execute ONE statement under the SQL obligations decided by the policy.
+
+        `allowed` maps a table (or "*" for every user table) to its permitted operations,
+        e.g. {"employees": ["SELECT"]}. SQLite's authorizer sees every read and write the
+        statement really compiles to (aliases, sub-queries, CTE, UNION, count(*)...), so
+        nothing relies on parsing the SQL text, and the check IS the execution (no TOCTOU).
+        Any action that is not mapped below (DDL, PRAGMA, ATTACH...) is denied.
+
+        `audit` gets the tables really read, the writes really allowed and the denials,
+        even when the statement fails half-way."""
         audit.setdefault("tables_read", set())
         audit.setdefault("writes", set())
+        audit.setdefault("denied", set())
+
+        def permitted(table: str, op: str) -> bool:
+            if not table or table.startswith("sqlite_"):
+                return False
+            return op in allowed.get(table, []) or op in allowed.get("*", [])
 
         def authorizer(action, arg1, arg2, db_name, trigger):
-            if action == sqlite3.SQLITE_READ and not arg1.startswith("sqlite_"):
+            if action in _ALWAYS_OK:
+                return sqlite3.SQLITE_OK
+            if action == sqlite3.SQLITE_READ:
+                op = "SELECT"
+            elif action in _WRITE_ACTIONS:
+                op = _WRITE_ACTIONS[action]
+            else:
+                audit["denied"].add(f"action {action} {arg1 or ''}".strip())
+                return sqlite3.SQLITE_DENY
+            if not permitted(arg1, op):
+                audit["denied"].add(f"{op} {arg1}")
+                return sqlite3.SQLITE_DENY
+            if op == "SELECT":
                 audit["tables_read"].add(arg1)
-            elif action in _WRITE_ACTIONS and not (arg1 or "").startswith("sqlite_"):
-                audit["writes"].add(f"{_WRITE_ACTIONS[action]} {arg1}")
-            # Phase 1 baseline: observe only, never deny.
+            else:
+                audit["writes"].add(f"{op} {arg1}")
             return sqlite3.SQLITE_OK
 
         conn = sqlite3.connect(self.db_path)

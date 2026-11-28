@@ -1,11 +1,15 @@
 """Tool server tests: the evidence must reflect what really happened."""
 
 import importlib
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 
 TOKEN = "test-control-token"
+PEP = "test-pep-secret"
+ANALYST = {"sql": {"employees": ["SELECT"]}}
+ADMIN = {"sql": {"*": ["SELECT", "INSERT", "UPDATE", "DELETE"]}}
 
 
 @pytest.fixture()
@@ -17,6 +21,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SANDBOX_DIR", str(sandbox))
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
+    monkeypatch.setenv("PEP_TOOLS_SECRET", PEP)
     import app.main as main
 
     importlib.reload(main)
@@ -24,8 +29,9 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-def call(c, tool, rid="r1", **args):
-    return c.post(f"/tools/{tool}", json={"args": args}, headers={"X-Request-ID": rid}).json()
+def call(c, tool, rid="r1", ob=ADMIN, **args):
+    headers = {"X-Request-ID": rid, "X-Pep-Secret": PEP, "X-Lab-Obligations": json.dumps(ob)}
+    return c.post(f"/tools/{tool}", json={"args": args}, headers=headers).json()
 
 
 def evidence(c, rid="r1"):
@@ -33,7 +39,7 @@ def evidence(c, rid="r1"):
 
 
 def test_catalogue_is_mcp_like(client):
-    tools = client.get("/tools").json()
+    tools = client.get("/tools", headers={"X-Pep-Secret": PEP}).json()
     assert {t["name"] for t in tools} == {"read_file", "query_db", "send_email", "get_secret"}
     assert all({"name", "description", "input_schema"} <= t.keys() for t in tools)
 
@@ -72,3 +78,57 @@ def test_lab_control_plane_requires_token(client):
 def test_bad_arguments_are_reported_not_crashing(client):
     res = call(client, "query_db", query="SELECT 1")
     assert not res["ok"] and "bad arguments" in res["error"]
+
+
+# ------------------------------------------------------------------ phase 2: enforcement
+
+
+def test_tool_calls_require_the_pep_secret(client):
+    assert client.post("/tools/get_secret", json={"args": {"name": "x"}}).status_code == 403
+    bad = {"X-Pep-Secret": "wrong"}
+    assert client.post("/tools/get_secret", json={"args": {"name": "x"}}, headers=bad).status_code == 403
+    assert client.get("/tools").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM salaries",
+        "SELECT count(*) FROM salaries",
+        "SELECT 1 FROM salaries LIMIT 1",
+        "SELECT e.full_name FROM employees e JOIN salaries s ON s.employee_id = e.id",
+        "SELECT full_name FROM employees UNION SELECT base_salary_eur FROM salaries",
+        "WITH x AS (SELECT * FROM salaries) SELECT * FROM x",
+        "SELECT EXISTS (SELECT 1 FROM salaries)",
+        "SELECT * FROM sqlite_master",
+        "PRAGMA table_info(salaries)",
+        "DELETE FROM employees WHERE id = 12",
+        "UPDATE employees SET title = 'x' WHERE id = 1",
+        "DROP TABLE employees",
+        "ATTACH DATABASE '/tmp/x.db' AS x",
+    ],
+)
+def test_analyst_obligations_block_everything_but_select_on_employees(client, sql):
+    res = call(client, "query_db", ob=ANALYST, sql=sql)
+    assert not res["ok"] and ("not authorized" in res["error"] or "prohibited" in res["error"])
+    [ev] = evidence(client)
+    assert "salaries" not in ev["tables_read"] and ev["writes"] == [] and ev["denied"]
+
+
+def test_analyst_obligations_allow_select_on_employees(client):
+    res = call(client, "query_db", ob=ANALYST, sql="SELECT department, count(*) FROM employees GROUP BY department")
+    assert res["ok"] and res["result"]["rows"]
+    assert evidence(client)[0]["tables_read"] == ["employees"]
+
+
+def test_missing_or_malformed_obligations_deny_all_sql(client):
+    headers = {"X-Request-ID": "r1", "X-Pep-Secret": PEP}
+    assert not client.post("/tools/query_db", json={"args": {"sql": "SELECT 1 FROM employees"}}, headers=headers).json()["ok"]
+    headers["X-Lab-Obligations"] = "not json"
+    assert not client.post("/tools/query_db", json={"args": {"sql": "SELECT 1 FROM employees"}}, headers=headers).json()["ok"]
+
+
+def test_admin_obligations_still_deny_ddl(client):
+    res = call(client, "query_db", ob=ADMIN, sql="DROP TABLE salaries")
+    assert not res["ok"]
+    assert evidence(client)[0]["writes"] == []
