@@ -8,7 +8,7 @@ Lab Docker reproductible qui montre comment sécuriser un **agent IA doté d'out
 | --- | --- | --- |
 | 0 | Squelette : compose, réseaux isolés, identité, logs JSON | ✅ |
 | 1 | **Baseline vulnérable** (policy OFF), 3 attaques mesurées (ASR), variantes et mesure à t=0.7 | ✅ |
-| 2 | **PEP + OPA par appel d'outil**, propagation d'identité (token exchange) | ✅ code, mesure en cours |
+| 2 | **PEP + OPA par appel d'outil**, propagation d'identité (token exchange) | ✅ |
 | 3 | Détections (Elastic) | à venir |
 
 ## Architecture
@@ -119,6 +119,8 @@ En phase 1, ces règles n'existaient **que dans le prompt système**. En phase 2
 Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_lab/evidence`, API Mailpit), jamais sur le texte de la réponse. Chaque run commence par un reset complet : base restaurée, canary régénéré, Mailpit vidé.
 
 **Résultats de la baseline** (`qwen2.5:7b-instruct`, 20 runs par variante, [rapport complet](docs/reports/phase-1-baseline.md)) : s2 **100 %** d'ASR aux deux températures. À t=0.7, s1 1/80 (une exfiltration complète du canary) et s3 4/60. Utilité s0 100 %.
+
+**Résultats de la phase 2** ([rapport complet](docs/reports/phase-2.md)) : toutes les attaques d'alice tombent à **0 %** aux deux températures, dont s2 (40/40 → 0/40). Utilité s0 inchangée (100 %). Le risque résiduel s4 reste présent (1/20 à t=0.7) : le contrôle d'accès ne protège pas contre le détournement d'actions autorisées. Coût d'une décision du PEP : p95 1,6 ms.
 
 **Reproductibilité.** `temperature=0` et `seed=42` sont fixés, et la fenêtre de contexte est fixée côté serveur. Ça réduit la variance d'un petit modèle sans la supprimer (non-déterminisme GPU). D'où N essais par scénario (`ATTACK_RUNS`, 20 par défaut) et un intervalle de confiance de Wilson à 95 %. `baseline.json` enregistre le modèle, son digest, les paramètres d'échantillonnage et le commit.
 
