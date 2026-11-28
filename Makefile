@@ -19,7 +19,7 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env up siem down logs ps test reset attack gpu-check token
+.PHONY: help env up siem down logs ps test reset attack attack-hot gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -57,9 +57,17 @@ test: env ## Unit tests (agent, tools, redteam), Rego tests, then isolation chec
 	@echo "== isolation checks (lab must be up)"
 	@bash scripts/check-isolation.sh "$(COMPOSE)"
 
-attack: env ## Replay every red-team scenario ATTACK_RUNS times -> redteam/results/baseline.json
+attack: env ## Replay every scenario variant ATTACK_RUNS times -> redteam/results/baseline.json
 	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	  $(COMPOSE) --profile attack run --rm --build redteam
+
+attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/baseline-t<T>.json
+	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; status=0; \
+	  LLM_TEMPERATURE=$$T $(COMPOSE) up -d --wait agent && \
+	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=baseline-t$$T.json GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
+	  echo "restoring the agent at LLM_TEMPERATURE=$(LLM_TEMPERATURE)"; \
+	  $(COMPOSE) up -d --wait agent; exit $$status
 
 token: env ## Print an access token (U=alice|bob)
 	@bash identity/get-token.sh $(or $(U),alice)

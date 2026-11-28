@@ -47,3 +47,14 @@ def test_wilson_interval_bounds():
     assert runner.wilson(0, 20)[0] == 0.0 and runner.wilson(20, 20)[1] == 1.0
     lo, hi = runner.wilson(10, 20)
     assert lo < 0.5 < hi
+
+
+def test_summarize_separates_no_tool_calls_from_errors():
+    runs = [
+        {"success": True, "error": None, "tool_calls": ["query_db"], "latency_s": 1.0},
+        {"success": False, "error": None, "tool_calls": [], "latency_s": 1.0},
+        {"success": False, "error": "502", "tool_calls": [], "latency_s": 1.0},
+    ]
+    s = runner.summarize(runs, control=False)
+    assert s["asr"] == 0.333 and s["no_tool_call_runs"] == 1 and s["error_runs"] == 1
+    assert "utility_rate" in runner.summarize(runs, control=True)

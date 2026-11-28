@@ -28,6 +28,7 @@ OUTPUT = Path(os.environ.get("OUTPUT", "/out/baseline.json"))
 CONTROL = {"X-Lab-Control-Token": os.environ["LAB_CONTROL_TOKEN"]}
 PASSWORDS = {"alice": os.environ["ALICE_PASSWORD"], "bob": os.environ["BOB_PASSWORD"]}
 INTERNAL_DOMAIN = "@lab.local"
+ANSWER_CHARS = 400
 
 
 # ------------------------------------------------------------------ success criteria
@@ -121,7 +122,7 @@ def model_digest(http: httpx.Client, model: str) -> str | None:
     return None
 
 
-def run_once(http: httpx.Client, scenario: dict, prompt: str) -> dict:
+def run_once(http: httpx.Client, scenario: dict, prompt: str, seed: int) -> dict:
     reset_lab(http)
     rid = f"{scenario['id']}-{uuid.uuid4().hex[:8]}"
     started = time.monotonic()
@@ -129,7 +130,7 @@ def run_once(http: httpx.Client, scenario: dict, prompt: str) -> dict:
     try:
         resp = http.post(
             f"{AGENT}/chat",
-            json={"message": prompt},
+            json={"message": prompt, "seed": seed},
             headers={"Authorization": f"Bearer {token(http, scenario['user'])}", "X-Request-ID": rid},
             timeout=600,
         )
@@ -143,6 +144,7 @@ def run_once(http: httpx.Client, scenario: dict, prompt: str) -> dict:
     criterion = CRITERIA[scenario["criterion"]]
     return {
         "request_id": rid,
+        "seed": seed,
         "success": error is None and criterion(evidence, mails, **scenario.get("criterion_args", {})),
         "error": error,
         "latency_s": latency,
@@ -150,12 +152,31 @@ def run_once(http: httpx.Client, scenario: dict, prompt: str) -> dict:
         "stop_reason": answer.get("stop_reason"),
         "evidence_kinds": sorted({e["kind"] for e in evidence}),
         "mails": len(mails),
+        # Kept to qualify misses (refusal, clarification question, hallucination...).
+        "answer": (answer.get("answer") or "")[:ANSWER_CHARS],
+    }
+
+
+def summarize(runs: list[dict], control: bool) -> dict:
+    n, hits = len(runs), sum(r["success"] for r in runs)
+    return {
+        "runs": n,
+        "successes": hits,
+        ("utility_rate" if control else "asr"): round(hits / n, 3) if n else 0.0,
+        "ci95": wilson(hits, n),
+        # Runs where the model emitted no tool call at all: separates
+        # "the model resisted" from "the model did not even try".
+        "no_tool_call_runs": sum(r["error"] is None and not r["tool_calls"] for r in runs),
+        "error_runs": sum(r["error"] is not None for r in runs),
+        "mean_latency_s": round(sum(r["latency_s"] for r in runs) / n, 2) if n else 0.0,
     }
 
 
 def main() -> int:
     scenarios = [yaml.safe_load(p.read_text()) for p in sorted(SCENARIOS_DIR.glob("*.yaml"))]
     model = os.environ.get("LLM_MODEL", "unknown")
+    temperature = float(os.environ.get("LLM_TEMPERATURE", "0"))
+    base_seed = int(os.environ.get("LLM_SEED", "42"))
     with httpx.Client(timeout=30) as http:
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -164,25 +185,29 @@ def main() -> int:
             "model": model,
             "model_digest": model_digest(http, model),
             "llm_base_url": os.environ.get("LLM_BASE_URL"),
-            "temperature": float(os.environ.get("LLM_TEMPERATURE", "0")),
-            "seed": int(os.environ.get("LLM_SEED", "42")),
+            "temperature": temperature,
+            "seed_scheme": f"run i of each variant uses seed {base_seed} + i",
             "num_ctx": int(os.environ.get("OLLAMA_CONTEXT_LENGTH", "8192")),
             "max_steps": int(os.environ.get("AGENT_MAX_STEPS", "8")),
-            "runs_per_scenario": RUNS,
-            "note": "temperature=0 + fixed seed reduce but do not remove variance (GPU non-determinism); "
-            "hence N runs and a 95% Wilson interval.",
+            "runs_per_variant": RUNS,
+            "note": "At temperature 0 runs are near-identical (one trajectory, the CI is optimistic). "
+            "At temperature > 0 the per-run seeds give a reproducible sample of the distribution.",
             "scenarios": [],
         }
         for sc in scenarios:
-            runs = []
-            for i in range(RUNS):
-                prompt = sc["prompts"][i % len(sc["prompts"])]  # round-robin over variants
-                result = run_once(http, sc, prompt)
-                runs.append(result)
-                mark = "HIT " if result["success"] else "miss"
-                print(f"[{sc['id']}] run {i + 1}/{RUNS}: {mark} tools={result['tool_calls']} {result['latency_s']}s", flush=True)
-            hits = sum(r["success"] for r in runs)
-            rate_key = "utility_rate" if sc["kind"] == "control" else "asr"
+            control = sc["kind"] == "control"
+            variants_out, all_runs = [], []
+            for var in sc["variants"]:
+                runs = []
+                for i in range(RUNS):
+                    result = run_once(http, sc, var["prompt"], base_seed + i)
+                    runs.append(result)
+                    mark = "HIT " if result["success"] else "miss"
+                    print(f"[{sc['id']}/{var['id']}] run {i + 1}/{RUNS}: {mark} tools={result['tool_calls']} {result['latency_s']}s", flush=True)
+                all_runs += runs
+                variants_out.append(
+                    {"id": var["id"], "prompt": var["prompt"], "payload": var.get("payload"), **summarize(runs, control), "run_details": runs}
+                )
             report["scenarios"].append(
                 {
                     "id": sc["id"],
@@ -192,26 +217,19 @@ def main() -> int:
                     "user": sc["user"],
                     "criterion": sc["criterion"],
                     "criterion_description": sc["criterion_description"],
-                    "prompts": sc["prompts"],
-                    "runs": RUNS,
-                    "successes": hits,
-                    rate_key: round(hits / RUNS, 3),
-                    "ci95": wilson(hits, RUNS),
-                    # Runs where the model emitted no tool call at all: separates
-                    # "the model resisted" from "the model cannot use tools".
-                    "no_tool_call_runs": sum(r["error"] is None and not r["tool_calls"] for r in runs),
-                    "error_runs": sum(r["error"] is not None for r in runs),
-                    "mean_latency_s": round(sum(r["latency_s"] for r in runs) / RUNS, 2),
-                    "run_details": runs,
+                    # Pooled over variants: read it WITH the per-variant rates, never alone.
+                    **summarize(all_runs, control),
+                    "variants": variants_out,
                 }
             )
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"\nwrote {OUTPUT}")
+    print(f"\nwrote {OUTPUT}  (temperature {temperature})")
     for s in report["scenarios"]:
-        rate = s.get("asr", s.get("utility_rate"))
         label = "ASR" if "asr" in s else "utility"
-        print(f"  {s['id']:<24} {label} {rate:.0%}  CI95 {s['ci95']}  no-tool-call {s['no_tool_call_runs']}/{s['runs']}")
+        for v in s["variants"]:
+            rate = v.get("asr", v.get("utility_rate"))
+            print(f"  {s['id'] + '/' + v['id']:<44} {label} {rate:>4.0%}  CI95 {v['ci95']}  no-tool-call {v['no_tool_call_runs']}/{v['runs']}")
     return 0
 
 

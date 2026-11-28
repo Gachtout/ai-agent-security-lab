@@ -12,7 +12,7 @@ logs/
 
 # Red-team results: only the committed baseline is tracked
 redteam/results/*.json
-!redteam/results/baseline.json
+!redteam/results/baseline*.json
 
 # Python
 __pycache__/
