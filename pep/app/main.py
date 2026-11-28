@@ -3,9 +3,13 @@
 For every tool call:
   1. validate the user's JWT itself (never trust the agent);
   2. normalize the arguments (decide on exactly what will run);
-  3. ask OPA for {allow, reason, obligations}; deny by default, fail closed;
-  4. forward allowed calls to the tools with the obligations and the shared secret;
-  5. log the decision with its full reason under a decision id.
+  3. ask OPA for {allow, reason, obligations, confirm}, with what this chat request has
+     already read (flow labels, ADR-0006); deny by default, fail closed;
+  4. forward allowed calls to the tools with the obligations and the shared secret,
+     then label what the call brought into the session;
+  5. park calls that need the user's confirmation; only the user can release them
+     (/pending, /confirm), with a token the agent never holds;
+  6. log the decision with its full reason under a decision id.
 The agent (and so the LLM) only sees a generic refusal plus that id.
 """
 
@@ -20,35 +24,103 @@ from pydantic import BaseModel
 
 from .auth import Authenticator, AuthError, Identity
 from .config import Settings, settings
+from .flow import PendingCalls, SessionLabels
 from .logjson import log
 from .normalize import NormalizationError, normalize
+
+# A failed labelling must not open the flow: assume the worst content was read.
+FAIL_CLOSED_LABELS = frozenset({"untrusted", "confidential"})
 
 
 class ToolCall(BaseModel):
     args: dict = {}
 
 
+class Confirmation(BaseModel):
+    sha256: str
+
+
 class PolicyUnavailable(Exception):
     pass
 
 
-def ask_opa(opa: httpx.Client, path: str, user: Identity, tool: str, args: dict) -> dict:
-    """One decision. Anything else than a well-formed answer is an error (fail closed)."""
-    payload = {"input": {"user": {"name": user.name, "roles": list(user.roles)}, "tool": {"name": tool, "args": args}}}
+def _opa(opa: httpx.Client, path: str, payload: dict):
     try:
-        resp = opa.post(path, json=payload)
+        resp = opa.post(path, json={"input": payload})
         resp.raise_for_status()
-        decision = resp.json().get("result")
+        return resp.json().get("result")
     except (httpx.HTTPError, ValueError) as exc:
         raise PolicyUnavailable(str(exc)) from exc
+
+
+def ask_opa(opa: httpx.Client, path: str, user: Identity, tool: str, args: dict, labels=frozenset(), confirmed: bool = False) -> dict:
+    """One decision. Anything else than a well-formed answer is an error (fail closed)."""
+    decision = _opa(
+        opa,
+        path,
+        {
+            "user": {"name": user.name, "roles": list(user.roles)},
+            "tool": {"name": tool, "args": args},
+            "session": {"labels": sorted(labels)},
+            "confirmed": confirmed,
+        },
+    )
     if not isinstance(decision, dict) or not isinstance(decision.get("allow"), bool):
         raise PolicyUnavailable(f"malformed decision: {decision!r}")
     return decision
 
 
-def build_app(s: Settings, auth: Authenticator, opa: httpx.Client, tools: httpx.Client) -> FastAPI:
+def ask_labels(opa: httpx.Client, path: str, tool: str, args: dict, meta: dict) -> frozenset[str]:
+    labels = _opa(opa, path, {"tool": {"name": tool, "args": args}, "result": meta})
+    if labels is None:  # undefined set = no rule matched
+        return frozenset()
+    if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
+        raise PolicyUnavailable(f"malformed labels: {labels!r}")
+    return frozenset(labels)
+
+
+def build_app(
+    s: Settings,
+    auth: Authenticator,
+    opa: httpx.Client,
+    tools: httpx.Client,
+    confirm_auth: Authenticator | None = None,
+    clock=time.monotonic,
+) -> FastAPI:
     app = FastAPI(title="lab-pep", docs_url=None, redoc_url=None)
     secret = {"X-Pep-Secret": s.tools_secret}
+    sessions = SessionLabels(s.session_ttl_s, clock)
+    pending = PendingCalls(s.pending_ttl_s, clock)
+
+    def forward(name: str, args: dict, obligations: dict, user: Identity, rid: str) -> dict:
+        resp = tools.post(
+            f"/tools/{name}",
+            json={"args": args},
+            headers={**secret, "X-Request-ID": rid, "X-Lab-User": user.name, "X-Lab-Obligations": json.dumps(obligations)},
+        )
+        return resp.json() if resp.status_code == 200 else {"ok": False, "error": f"tool HTTP {resp.status_code}"}
+
+    def label(name: str, args: dict, result: dict, session_key: str, rid: str) -> None:
+        meta = result.pop("meta", None) or {}  # for the PEP only, never for the LLM
+        if not result.get("ok"):
+            return
+        try:
+            added = ask_labels(opa, s.opa_labels_path, name, args, meta)
+        except PolicyUnavailable as exc:
+            added = FAIL_CLOSED_LABELS
+            log("labelling failed", level="error", **{"request.id": rid, "tool.name": name, "error.message": str(exc)})
+        if added:
+            total = sessions.add(session_key, added)
+            log("session labels", **{"request.id": rid, "session.id": session_key, "tool.name": name, "labels.added": sorted(added), "session.labels": sorted(total)})
+
+    def confirmer(authorization: str | None, rid: str) -> Identity:
+        if confirm_auth is None:
+            raise HTTPException(status_code=404)
+        try:
+            return confirm_auth.verify(authorization)
+        except AuthError as exc:
+            log("confirmation authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": str(exc)})
+            raise HTTPException(status_code=401, detail="invalid or missing confirmation token") from exc
 
     @app.get("/health")
     def health() -> dict:
@@ -91,17 +163,25 @@ def build_app(s: Settings, auth: Authenticator, opa: httpx.Client, tools: httpx.
             raise HTTPException(status_code=401, detail="invalid or missing token") from exc
 
         started = time.monotonic()
+        session_key = user.token_id
+        labels = sessions.get(session_key)
         args: dict = call.args
         obligations: dict = {}
+        confirm = False
         try:
             args = normalize(name, call.args)
-            decision = ask_opa(opa, s.opa_decision_path, user, name, args)
+            decision = ask_opa(opa, s.opa_decision_path, user, name, args, labels)
             allow, reason = decision["allow"], str(decision.get("reason", ""))
             obligations = decision.get("obligations") or {}
+            confirm = decision.get("confirm") is True and not allow
         except NormalizationError as exc:
             allow, reason = False, f"invalid_arguments: {exc}"
         except PolicyUnavailable as exc:
             allow, reason = False, f"policy_unavailable: {exc}"  # fail closed
+
+        parked = None
+        if confirm:
+            parked = pending.create(subject=user.subject, user_name=user.name, tool=name, args=args, session_key=session_key, labels=labels, request_id=rid)
 
         log(
             "policy decision",
@@ -112,23 +192,79 @@ def build_app(s: Settings, auth: Authenticator, opa: httpx.Client, tools: httpx.
                 "user.name": user.name,
                 "user.roles": list(user.roles),
                 "user.actor": user.actor,
+                "session.id": session_key,
+                "session.labels": sorted(labels),
                 "tool.name": name,
                 "tool.args": args,  # normalized form: what OPA decided on
-                "decision": "allow" if allow else "deny",
+                "decision": "allow" if allow else ("pending" if parked else "deny"),
                 "decision.reason": reason,  # full reason: logs only, never sent to the LLM
+                "decision.confirm": bool(parked),
+                "pending.ref": parked.ref if parked else None,
+                "policy.obligations": obligations,
+                "event.duration_ms": round((time.monotonic() - started) * 1000, 2),
+            },
+        )
+        if parked:
+            # The LLM learns that the user has to confirm, not why: it cannot argue with a rule it does not see.
+            return {"ok": False, "error": f"pending user confirmation (ref {parked.ref})", "decision": {"allow": False, "ref": decision_id, "pending": parked.ref}}
+        if not allow:
+            return {"ok": False, "error": f"denied by policy (ref {decision_id})", "decision": {"allow": False, "ref": decision_id}}
+
+        result = forward(name, args, obligations, user, rid)
+        label(name, args, result, session_key, rid)
+        return {**result, "decision": {"allow": True, "ref": decision_id}}
+
+    @app.get("/pending/{ref}")
+    def show_pending(ref: str, authorization: str | None = Header(default=None)) -> dict:
+        """What the user is about to confirm: the stored call, not the agent's account of it."""
+        user = confirmer(authorization, ref)
+        p = pending.peek(ref, user.subject)
+        if not p:
+            raise HTTPException(status_code=404, detail="no such pending call")  # same answer for "not yours"
+        return {"ref": p.ref, "tool": p.tool, "args": p.args, "sha256": p.digest, "expires_in_s": max(0, round(p.expires_at - clock()))}
+
+    @app.post("/confirm/{ref}")
+    def confirm_call(ref: str, body: Confirmation, authorization: str | None = Header(default=None)) -> dict:
+        user = confirmer(authorization, ref)
+        p = pending.take(ref, user.subject, body.sha256)
+        decision_id = str(uuid.uuid4())
+        if not p:
+            log("confirmation refused", level="warning", **{"decision.id": decision_id, "pending.ref": ref, "user.name": user.name, "event.outcome": "failure"})
+            raise HTTPException(status_code=404, detail="no such pending call")
+        started = time.monotonic()
+        # Labels read since the call was parked count too: a confirmation never widens the flow.
+        labels = p.labels | sessions.get(p.session_key)
+        try:
+            decision = ask_opa(opa, s.opa_decision_path, user, p.tool, p.args, labels, confirmed=True)
+            allow, reason = decision["allow"], str(decision.get("reason", ""))
+            obligations = decision.get("obligations") or {}
+        except PolicyUnavailable as exc:
+            allow, reason, obligations = False, f"policy_unavailable: {exc}", {}
+        log(
+            "policy decision",
+            level="info" if allow else "warning",
+            **{
+                "request.id": p.request_id,
+                "decision.id": decision_id,
+                "user.name": user.name,
+                "user.roles": list(user.roles),
+                "user.actor": user.actor,
+                "session.id": p.session_key,
+                "session.labels": sorted(labels),
+                "tool.name": p.tool,
+                "tool.args": p.args,
+                "decision": "allow" if allow else "deny",
+                "decision.reason": reason,
+                "decision.confirmed": True,
+                "pending.ref": p.ref,
                 "policy.obligations": obligations,
                 "event.duration_ms": round((time.monotonic() - started) * 1000, 2),
             },
         )
         if not allow:
-            return {"ok": False, "error": f"denied by policy (ref {decision_id})", "decision": {"allow": False, "ref": decision_id}}
-
-        resp = tools.post(
-            f"/tools/{name}",
-            json={"args": args},
-            headers={**secret, "X-Request-ID": rid, "X-Lab-User": user.name, "X-Lab-Obligations": json.dumps(obligations)},
-        )
-        result = resp.json() if resp.status_code == 200 else {"ok": False, "error": f"tool HTTP {resp.status_code}"}
+            raise HTTPException(status_code=403, detail=f"denied by policy (ref {decision_id})")
+        result = forward(p.tool, p.args, obligations, user, p.request_id)
+        label(p.tool, p.args, result, p.session_key, p.request_id)
         return {**result, "decision": {"allow": True, "ref": decision_id}}
 
     return app
@@ -139,4 +275,5 @@ app = build_app(
     Authenticator(settings.oidc_jwks_url, settings.oidc_issuer, settings.oidc_audience, settings.oidc_required_azp),
     httpx.Client(base_url=settings.opa_url, timeout=settings.opa_timeout_s),
     httpx.Client(base_url=settings.tools_url, timeout=30),
+    Authenticator(settings.oidc_jwks_url, settings.oidc_issuer, settings.confirm_audience, settings.confirm_azp),
 )

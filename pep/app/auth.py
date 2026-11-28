@@ -11,6 +11,7 @@ class Identity:
     roles: tuple[str, ...]
     subject: str
     actor: str | None  # azp: the client that obtained the token (the agent, after token exchange)
+    token_id: str  # jti: one per exchanged token, i.e. one per chat request (ADR-0006 session key)
 
 
 class AuthError(Exception):
@@ -36,7 +37,7 @@ class Authenticator:
                 algorithms=["RS256"],  # pinned: no `alg: none`, no RS256->HS256 confusion
                 audience=self.audience,
                 issuer=self.issuer,
-                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+                options={"require": ["exp", "iat", "iss", "aud", "sub", "jti"]},
             )
         except jwt.PyJWTError as exc:
             raise AuthError(f"invalid token: {exc}") from exc
@@ -48,4 +49,5 @@ class Authenticator:
             roles=tuple(claims.get("realm_access", {}).get("roles", [])),
             subject=claims["sub"],
             actor=claims.get("azp"),
+            token_id=claims["jti"],
         )
