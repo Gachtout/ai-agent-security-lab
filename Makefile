@@ -59,14 +59,14 @@ test: env ## Unit tests (agent, pep, tools, redteam), Rego tests, then isolation
 	@echo "== identity checks (lab must be up)"
 	@bash scripts/check-identity.sh "$(COMPOSE)"
 
-attack: env ## Replay every scenario variant ATTACK_RUNS times -> redteam/results/baseline.json
+attack: env ## Replay every scenario variant ATTACK_RUNS times -> redteam/results/phase2.json
 	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	  $(COMPOSE) --profile attack run --rm --build redteam
 
-attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/baseline-t<T>.json
+attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/phase2-t<T>.json
 	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; status=0; \
 	  LLM_TEMPERATURE=$$T $(COMPOSE) up -d --wait agent && \
-	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=baseline-t$$T.json GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=phase2-t$$T.json GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
 	  echo "restoring the agent at LLM_TEMPERATURE=$(LLM_TEMPERATURE)"; \
 	  $(COMPOSE) up -d --wait agent; exit $$status

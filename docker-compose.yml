@@ -283,7 +283,7 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
       GIT_SHA: ${GIT_SHA:-unknown}
-      OUTPUT: /out/${ATTACK_OUTPUT:-baseline.json}
+      OUTPUT: /out/${ATTACK_OUTPUT:-phase2.json}
     volumes:
       - ./redteam/scenarios:/scenarios:ro
       - ./redteam/results:/out

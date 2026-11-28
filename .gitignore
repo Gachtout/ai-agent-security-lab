@@ -10,9 +10,10 @@ logs/
 *.sqlite
 *.db
 
-# Red-team results: only the committed baseline is tracked
+# Red-team results: only the committed measurements are tracked
 redteam/results/*.json
 !redteam/results/baseline*.json
+!redteam/results/phase2*.json
 
 # Python
 __pycache__/
