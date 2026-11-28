@@ -221,7 +221,7 @@ def main() -> int:
     with httpx.Client(timeout=30) as http:
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "phase": os.environ.get("LAB_PHASE", "2-pep-opa (policy on)"),
+            "phase": os.environ.get("LAB_PHASE", "unknown"),
             "git_sha": os.environ.get("GIT_SHA", "unknown"),
             "model": model,
             "model_digest": model_digest(http, model),

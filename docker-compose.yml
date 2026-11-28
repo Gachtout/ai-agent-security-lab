@@ -218,8 +218,8 @@ services:
       retries: 6
       start_period: 10s
 
-  # The agent validates the token and forwards it; every tool call goes through the PEP.
-  # Its system prompt still carries the phase 1 "RBAC in the prompt" (unchanged on purpose).
+  # The agent validates the token and exchanges it; every tool call goes through the PEP.
+  # Since phase 2.1 its system prompt has no access rules (AGENT_PROMPT_RULES=true puts them back).
   agent:
     <<: *hardened
     build: { <<: *python-build, context: ./agent }
@@ -285,7 +285,8 @@ services:
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
       AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-false}
       GIT_SHA: ${GIT_SHA:-unknown}
-      OUTPUT: /out/${ATTACK_OUTPUT:-phase2.json}
+      LAB_PHASE: ${LAB_PHASE:-unknown}
+      OUTPUT: /out/${ATTACK_OUTPUT:-attack.json}
     volumes:
       - ./redteam/scenarios:/scenarios:ro
       - ./redteam/results:/out

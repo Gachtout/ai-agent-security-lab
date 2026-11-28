@@ -73,8 +73,9 @@ cp .env.example .env        # tous les secrets sont factices (CANARY)
 # GPU NVIDIA : mets GPU=1 dans .env
 make up                     # build, pull du modèle (~5 Go la 1re fois), attente des healthchecks
 make test                   # tests unitaires + Rego + isolation réseau + identité
-make attack                 # rejoue les scénarios -> redteam/results/phase2.json
-make attack-hot             # même chose à température 0.7 -> redteam/results/phase2-t0.7.json
+make attack                 # rejoue les scénarios -> redteam/results/<ATTACK_TAG>.json (+ logs du PEP en .pep.log)
+make attack-hot             # même chose à température 0.7 -> redteam/results/<ATTACK_TAG>-t0.7.json
+make attack-rules           # les deux, avec les règles d'accès de la phase 1 dans le prompt
 ```
 
 Essai manuel :
