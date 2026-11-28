@@ -197,6 +197,7 @@ services:
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
       LLM_SEED: ${LLM_SEED:-42}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
+      AGENT_ALLOW_SEED_OVERRIDE: ${AGENT_ALLOW_SEED_OVERRIDE:-true}
       TOOLS_URL: http://tools:8000
       OPA_URL: http://opa:8181
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}

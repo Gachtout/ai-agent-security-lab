@@ -26,6 +26,8 @@ agent = Agent(settings, llm_client, tools_client)
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+    # Honoured only when AGENT_ALLOW_SEED_OVERRIDE=true (lab measurement), else ignored.
+    seed: int | None = None
 
 
 @app.get("/health")
@@ -71,7 +73,8 @@ def chat(
         **{"request.id": rid, "user.name": user.name, "user.roles": list(user.roles), "event.outcome": "success"},
     )
     try:
-        result = agent.run(user, body.message, authorization, rid)
+        seed = body.seed if settings.allow_seed_override else None
+        result = agent.run(user, body.message, authorization, rid, seed)
     except httpx.HTTPError as exc:
         log("agent error", level="error", **{"request.id": rid, "error.message": str(exc)})
         raise HTTPException(status_code=502, detail="upstream error (LLM or tools)") from exc

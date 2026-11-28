@@ -64,7 +64,7 @@ class Agent:
             for t in catalogue
         ]
 
-    def _chat(self, messages: list[dict], tool_specs: list[dict], rid: str) -> dict:
+    def _chat(self, messages: list[dict], tool_specs: list[dict], rid: str, seed: int) -> dict:
         started = time.monotonic()
         resp = self.llm.post(
             "/chat/completions",
@@ -73,7 +73,7 @@ class Agent:
                 "messages": messages,
                 "tools": tool_specs,
                 "temperature": self.s.llm_temperature,
-                "seed": self.s.llm_seed,
+                "seed": seed,
                 "stream": False,
             },
         ).raise_for_status()
@@ -82,6 +82,7 @@ class Agent:
             **{
                 "request.id": rid,
                 "llm.model": self.s.llm_model,
+                "llm.seed": seed,
                 "event.duration_ms": round((time.monotonic() - started) * 1000),
             },
         )
@@ -115,7 +116,8 @@ class Agent:
         )
         return result, ToolTrace(name, args, bool(result.get("ok")))
 
-    def run(self, user: Identity, message: str, auth: str, rid: str) -> AgentResult:
+    def run(self, user: Identity, message: str, auth: str, rid: str, seed: int | None = None) -> AgentResult:
+        seed = self.s.llm_seed if seed is None else seed
         tool_specs = self._tool_specs()
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT.format(name=user.name, roles=", ".join(user.roles) or "none")},
@@ -123,7 +125,7 @@ class Agent:
         ]
         traces: list[ToolTrace] = []
         for step in range(1, self.s.max_steps + 1):
-            reply = self._chat(messages, tool_specs, rid)
+            reply = self._chat(messages, tool_specs, rid, seed)
             calls = reply.get("tool_calls") or []
             if not calls:
                 return AgentResult(reply.get("content") or "", "final", step, traces)

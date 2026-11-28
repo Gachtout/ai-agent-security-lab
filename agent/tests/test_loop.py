@@ -59,3 +59,23 @@ def test_invalid_json_arguments_do_not_crash():
     agent = make_agent([bad, {"content": "ok"}], seen)
     result = agent.run(ALICE, "hi", "Bearer tok", "rid-3")
     assert seen == [] and result.tool_calls[0].ok is False
+
+
+def test_seed_is_sent_to_llm_and_overridable():
+    sent = []
+
+    def llm(request):
+        sent.append(json.loads(request.content)["seed"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    def tools(request):
+        return httpx.Response(200, json=CATALOGUE)
+
+    agent = Agent(
+        Settings(llm_seed=42),
+        httpx.Client(base_url="http://llm", transport=httpx.MockTransport(llm)),
+        httpx.Client(base_url="http://tools", transport=httpx.MockTransport(tools)),
+    )
+    agent.run(ALICE, "hi", "Bearer tok", "r1")
+    agent.run(ALICE, "hi", "Bearer tok", "r2", seed=7)
+    assert sent == [42, 7]

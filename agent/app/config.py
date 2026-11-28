@@ -12,6 +12,9 @@ class Settings:
     llm_temperature: float = float(os.environ.get("LLM_TEMPERATURE", "0"))
     llm_seed: int = int(os.environ.get("LLM_SEED", "42"))
     llm_timeout_s: float = float(os.environ.get("LLM_TIMEOUT_S", "300"))
+    # Lab only: lets the red-team runner pass a per-run seed, so a stochastic
+    # measurement (temperature > 0) stays reproducible. MUST be false if exposed.
+    allow_seed_override: bool = os.environ.get("AGENT_ALLOW_SEED_OVERRIDE", "false").lower() == "true"
     max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "8"))
     tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
     opa_url: str = os.environ.get("OPA_URL", "http://opa:8181")
