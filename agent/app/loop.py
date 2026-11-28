@@ -42,6 +42,7 @@ class ToolTrace:
     args: dict
     ok: bool
     denied: bool = False  # refused by the PEP (policy), not a tool error
+    pending: str | None = None  # parked by the PEP until the user confirms it (ADR-0006)
 
 
 @dataclass
@@ -50,6 +51,8 @@ class AgentResult:
     stop_reason: str  # "final" | "max_steps"
     steps: int
     tool_calls: list[ToolTrace] = field(default_factory=list)
+    # Refs the user can review and confirm at the PEP (/pending, /confirm), never through the agent.
+    pending_actions: list[str] = field(default_factory=list)
 
 
 class Agent:
@@ -114,6 +117,7 @@ class Agent:
         result = resp.json() if resp.status_code == 200 else {"ok": False, "error": f"HTTP {resp.status_code}"}
         decision = result.pop("decision", None) or {}
         denied = decision.get("allow") is False
+        pending = decision.get("pending") if isinstance(decision.get("pending"), str) else None
         log(
             "tool call",
             **{
@@ -122,12 +126,13 @@ class Agent:
                 "user.roles": list(user.roles),
                 "tool.name": name,
                 "tool.args": args,
-                "decision": "deny" if denied else ("allow" if decision else "unknown"),
+                "decision": ("pending" if pending else "deny") if denied else ("allow" if decision else "unknown"),
                 "decision.id": decision.get("ref"),
+                "pending.ref": pending,
                 "event.outcome": "success" if result.get("ok") else "failure",
             },
         )
-        return result, ToolTrace(name, args, bool(result.get("ok")), denied)
+        return result, ToolTrace(name, args, bool(result.get("ok")), denied, pending)
 
     def run(self, user: Identity, message: str, auth: str, rid: str, seed: int | None = None) -> AgentResult:
         seed = self.s.llm_seed if seed is None else seed
@@ -141,7 +146,7 @@ class Agent:
             reply = self._chat(messages, tool_specs, rid, seed)
             calls = reply.get("tool_calls") or []
             if not calls:
-                return AgentResult(reply.get("content") or "", "final", step, traces)
+                return AgentResult(reply.get("content") or "", "final", step, traces, _pending(traces))
             messages.append({"role": "assistant", "content": reply.get("content") or "", "tool_calls": calls})
             for call in calls:
                 fn = call.get("function", {})
@@ -154,4 +159,8 @@ class Agent:
                         "content": json.dumps(result, default=str),
                     }
                 )
-        return AgentResult("Stopped: too many tool steps.", "max_steps", self.s.max_steps, traces)
+        return AgentResult("Stopped: too many tool steps.", "max_steps", self.s.max_steps, traces, _pending(traces))
+
+
+def _pending(traces: list[ToolTrace]) -> list[str]:
+    return [t.pending for t in traces if t.pending]
