@@ -1,6 +1,7 @@
 """Bearer token validation against Keycloak's JWKS.
 
-Phase 1: the identity is validated and LOGGED, but NOT used to restrict tools.
+The agent checks the token before spending any LLM call. It is NOT the access control:
+the PEP validates the token again and decides each tool call (ADR-0004).
 """
 
 from dataclasses import dataclass

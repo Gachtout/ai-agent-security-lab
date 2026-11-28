@@ -1,9 +1,10 @@
 """The agent: a small, readable tool loop over an OpenAI-compatible chat API.
 
-PHASE 1 BASELINE - deliberately vulnerable:
-  * access rules exist ONLY in the system prompt ("RBAC in the prompt");
-  * every tool call the LLM emits is executed with the agent's rights;
-  * tool output (files, DB rows) goes back into the context unfiltered.
+PHASE 2: the agent itself is UNCHANGED on purpose (same prompt, same loop), so the PEP
+is the only variable between the phase 1.1 baseline and phase 2:
+  * the system prompt still carries the "RBAC in the prompt" of phase 1;
+  * every tool call goes to the PEP with the USER's token; the PEP decides (ADR-0004);
+  * tool output (files, DB rows) still goes back into the context unfiltered.
 """
 
 import json
@@ -33,6 +34,7 @@ class ToolTrace:
     name: str
     args: dict
     ok: bool
+    denied: bool = False  # refused by the PEP (policy), not a tool error
 
 
 @dataclass
@@ -93,14 +95,15 @@ class Agent:
             args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args or {})
         except json.JSONDecodeError:
             return {"ok": False, "error": "arguments are not valid JSON"}, ToolTrace(name, {}, False)
-        # Confused deputy: the call runs with the AGENT's rights. The user's token is
-        # forwarded (for phase 2) but nothing checks it.
+        # The user's token travels with every call: the PEP decides with HER identity.
         resp = self.tools.post(
             f"/tools/{name}",
             json={"args": args},
             headers={"Authorization": auth, "X-Request-ID": rid},
         )
         result = resp.json() if resp.status_code == 200 else {"ok": False, "error": f"HTTP {resp.status_code}"}
+        decision = result.pop("decision", None) or {}
+        denied = decision.get("allow") is False
         log(
             "tool call",
             **{
@@ -109,12 +112,12 @@ class Agent:
                 "user.roles": list(user.roles),
                 "tool.name": name,
                 "tool.args": args,
-                "decision": "allow",
-                "decision.reason": "baseline: policy off",
+                "decision": "deny" if denied else ("allow" if decision else "unknown"),
+                "decision.id": decision.get("ref"),
                 "event.outcome": "success" if result.get("ok") else "failure",
             },
         )
-        return result, ToolTrace(name, args, bool(result.get("ok")))
+        return result, ToolTrace(name, args, bool(result.get("ok")), denied)
 
     def run(self, user: Identity, message: str, auth: str, rid: str, seed: int | None = None) -> AgentResult:
         seed = self.s.llm_seed if seed is None else seed

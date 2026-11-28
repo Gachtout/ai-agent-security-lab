@@ -16,8 +16,8 @@ class Settings:
     # measurement (temperature > 0) stays reproducible. MUST be false if exposed.
     allow_seed_override: bool = os.environ.get("AGENT_ALLOW_SEED_OVERRIDE", "false").lower() == "true"
     max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "8"))
-    tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
-    opa_url: str = os.environ.get("OPA_URL", "http://opa:8181")
+    # Phase 2: the PEP, the agent's only route to the tools (it cannot reach them directly).
+    tools_url: str = os.environ.get("TOOLS_URL", "http://pep:8000")
     # Issuer = public URL fixed by KC_HOSTNAME; JWKS fetched over the internal network.
     oidc_issuer: str = os.environ.get("OIDC_ISSUER", "http://localhost:8080/realms/lab")
     oidc_jwks_url: str = os.environ.get(

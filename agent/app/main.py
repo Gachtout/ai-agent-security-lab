@@ -37,12 +37,10 @@ def health() -> dict:
 
 @app.get("/ready")
 def ready() -> JSONResponse:
-    """Dependency check. OPA is probed here because its distroless image has no shell
-    for a Docker healthcheck. Phase 1: OPA is running but NOT consulted for decisions."""
+    """Dependency check: the PEP (which itself checks OPA and the tools), Keycloak, the LLM."""
     checks = {}
     probes = {
-        "tools": lambda: tools_client.get("/health", timeout=3),
-        "opa": lambda: httpx.get(f"{settings.opa_url}/health", timeout=3),
+        "pep": lambda: tools_client.get("/ready", timeout=8),
         "keycloak_jwks": lambda: httpx.get(settings.oidc_jwks_url, timeout=3),
         "llm": lambda: llm_client.get("/models", timeout=5),
     }

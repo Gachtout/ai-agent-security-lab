@@ -11,7 +11,9 @@ Exigence : l'agent, les outils et OPA n'ont **aucun egress** Internet. Docker im
 
 | Réseau | `internal` | Membres | Rôle |
 | --- | --- | --- | --- |
-| `lab_internal` | oui | agent, tools, ollama, keycloak, opa, mailpit, gateway, redteam | Trafic du lab, aucun egress |
+| `lab_internal` | oui | agent, pep, ollama, keycloak, gateway, redteam | Trafic du lab, aucun egress |
+| `lab_tools` | oui | pep, tools, opa, mailpit, redteam | Ajouté en phase 2 (ADR-0004) : l'agent n'y est pas, le PEP est sa seule route vers les outils |
+| `mail_ui` | oui | gateway, mailpit | Interface Mailpit, sans mettre la gateway sur `lab_tools` |
 | `lab_edge` | non | gateway | Seul pont vers l'hôte |
 | `lab_egress` | non | ollama-init | Téléchargement du modèle, puis le conteneur s'arrête |
 | `lab_siem` | oui | elasticsearch, kibana (profil `siem`) | Isolé du lab tant que la collecte n'est pas branchée |

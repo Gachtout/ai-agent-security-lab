@@ -45,8 +45,8 @@ ps: ## Show service status and health
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
 	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
 
-test: env ## Unit tests (agent, tools, redteam), Rego tests, then isolation checks on the running lab
-	@set -e; for svc in agent tools redteam; do \
+test: env ## Unit tests (agent, pep, tools, redteam), Rego tests, then isolation checks on the running lab
+	@set -e; for svc in agent pep tools redteam; do \
 	  echo "== unit tests: $$svc"; \
 	  docker build -q --target test --secret id=extra_ca,src=$${EXTRA_CA_CERT:-/dev/null} -t ailab/$$svc:test ./$$svc >/dev/null; \
 	  docker run --rm --read-only --tmpfs /tmp --network none ailab/$$svc:test; \
