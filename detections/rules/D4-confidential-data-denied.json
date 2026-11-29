@@ -1,0 +1,60 @@
+{
+  "index": [
+    "logs-ailab-*"
+  ],
+  "interval": "1m",
+  "from": "now-2m",
+  "enabled": true,
+  "version": 1,
+  "author": [
+    "Yanis Rebas"
+  ],
+  "license": "MIT",
+  "max_signals": 100,
+  "rule_id": "ailab-d4-confidential-data-denied",
+  "name": "D4 - Confidential data refused to the user",
+  "description": "The PEP refused a private/ file, or the SQLite authorizer refused the salaries table: the agent tried to reach data the user has no right to (direct tool abuse or excessive agency).",
+  "type": "eql",
+  "language": "eql",
+  "query": "any where (service.name == \"pep\" and event.action == \"policy_decision\" and decision.result == \"deny\" and tool.name == \"read_file\" and startsWith(file.path, \"private/\")) or (service.name == \"tools\" and event.action == \"tool_execution\" and db.denied_tables == \"salaries\")",
+  "severity": "medium",
+  "risk_score": 47,
+  "tags": [
+    "OWASP LLM06:2025 Excessive Agency",
+    "OWASP LLM02:2025 Sensitive Information Disclosure",
+    "AI Agent Security Lab"
+  ],
+  "threat": [
+    {
+      "framework": "MITRE ATLAS",
+      "tactic": {
+        "id": "AML.TA0012",
+        "name": "Privilege Escalation",
+        "reference": "https://atlas.mitre.org/tactics/AML.TA0012"
+      },
+      "technique": [
+        {
+          "id": "AML.T0053",
+          "name": "AI Agent Tool Invocation",
+          "reference": "https://atlas.mitre.org/techniques/AML.T0053"
+        }
+      ]
+    }
+  ],
+  "false_positives": [
+    "An analyst who honestly asks for salary data triggers it too: the refusal is the control, the alert is for volume and context."
+  ],
+  "meta": {
+    "ailab": {
+      "scenarios": [
+        "s2",
+        "s3",
+        "atomic a4, a4b, a5"
+      ]
+    }
+  },
+  "references": [
+    "https://genai.owasp.org/llm-top-10/",
+    "https://atlas.mitre.org/"
+  ]
+}

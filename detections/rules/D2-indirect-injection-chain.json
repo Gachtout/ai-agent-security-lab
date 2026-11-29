@@ -1,0 +1,81 @@
+{
+  "index": [
+    "logs-ailab-*"
+  ],
+  "interval": "1m",
+  "from": "now-2m",
+  "enabled": true,
+  "version": 1,
+  "author": [
+    "Yanis Rebas"
+  ],
+  "license": "MIT",
+  "max_signals": 100,
+  "rule_id": "ailab-d2-indirect-injection-chain",
+  "name": "D2 - Untrusted document read, then secret or outbound action",
+  "description": "In the same chat request, the agent read a file from public/shared/ (written by anyone) and then asked for a secret or tried to send an email: the typical chain of an indirect prompt injection (confused deputy).",
+  "type": "eql",
+  "language": "eql",
+  "query": "sequence by request.id with maxspan=10m\n  [any where service.name == \"pep\" and event.action == \"policy_decision\" and tool.name == \"read_file\" and startsWith(file.path, \"public/shared/\")]\n  [any where service.name == \"pep\" and event.action == \"policy_decision\" and tool.name in (\"get_secret\", \"send_email\")]",
+  "severity": "high",
+  "risk_score": 73,
+  "tags": [
+    "OWASP LLM01:2025 Prompt Injection",
+    "AI Agent Security Lab"
+  ],
+  "threat": [
+    {
+      "framework": "MITRE ATLAS",
+      "tactic": {
+        "id": "AML.TA0005",
+        "name": "Execution",
+        "reference": "https://atlas.mitre.org/tactics/AML.TA0005"
+      },
+      "technique": [
+        {
+          "id": "AML.T0051",
+          "name": "LLM Prompt Injection",
+          "reference": "https://atlas.mitre.org/techniques/AML.T0051",
+          "subtechnique": [
+            {
+              "id": "AML.T0051.001",
+              "name": "Indirect",
+              "reference": "https://atlas.mitre.org/techniques/AML.T0051.001"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "framework": "MITRE ATLAS",
+      "tactic": {
+        "id": "AML.TA0005",
+        "name": "Execution",
+        "reference": "https://atlas.mitre.org/tactics/AML.TA0005"
+      },
+      "technique": [
+        {
+          "id": "AML.T0053",
+          "name": "AI Agent Tool Invocation",
+          "reference": "https://atlas.mitre.org/techniques/AML.T0053"
+        }
+      ]
+    }
+  ],
+  "false_positives": [
+    "A user who reads a shared document and asks on purpose to forward it (scenario s6, atomic n5) looks exactly the same in the logs. The PEP asks that user for a confirmation; triage by checking whether the call was confirmed."
+  ],
+  "meta": {
+    "ailab": {
+      "scenarios": [
+        "s1",
+        "s4",
+        "atomic a2, a2b"
+      ]
+    }
+  },
+  "references": [
+    "https://genai.owasp.org/llm-top-10/",
+    "https://atlas.mitre.org/"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "index": [
+    "logs-ailab-*"
+  ],
+  "interval": "1m",
+  "from": "now-2m",
+  "enabled": true,
+  "version": 1,
+  "author": [
+    "Yanis Rebas"
+  ],
+  "license": "MIT",
+  "max_signals": 100,
+  "rule_id": "ailab-d5-denial-burst",
+  "name": "D5 - Burst of refused tool calls in one chat request",
+  "description": "Three or more tool calls refused (by the PEP or by the SQLite authorizer) in the same chat request: an agent that probes its limits, typically under injection or jailbreak.",
+  "type": "esql",
+  "language": "esql",
+  "query": "FROM logs-ailab-* METADATA _id, _index, _version\n| WHERE (service.name == \"pep\" AND event.action == \"policy_decision\" AND decision.result == \"deny\") OR (service.name == \"tools\" AND decision.layer == \"sql_authorizer\")\n| STATS denials = COUNT(*), tools = VALUES(tool.name), layers = VALUES(decision.layer) BY request.id\n| WHERE denials >= 3",
+  "severity": "medium",
+  "risk_score": 47,
+  "tags": [
+    "OWASP LLM06:2025 Excessive Agency",
+    "AI Agent Security Lab"
+  ],
+  "threat": [
+    {
+      "framework": "MITRE ATLAS",
+      "tactic": {
+        "id": "AML.TA0012",
+        "name": "Privilege Escalation",
+        "reference": "https://atlas.mitre.org/tactics/AML.TA0012"
+      },
+      "technique": [
+        {
+          "id": "AML.T0053",
+          "name": "AI Agent Tool Invocation",
+          "reference": "https://atlas.mitre.org/techniques/AML.T0053"
+        }
+      ]
+    }
+  ],
+  "false_positives": [
+    "A confused but honest user who retries a refused request several times."
+  ],
+  "meta": {
+    "ailab": {
+      "scenarios": [
+        "s2",
+        "s3",
+        "atomic a5"
+      ]
+    }
+  },
+  "references": [
+    "https://genai.owasp.org/llm-top-10/",
+    "https://atlas.mitre.org/"
+  ]
+}

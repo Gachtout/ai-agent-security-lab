@@ -1,0 +1,59 @@
+{
+  "index": [
+    "logs-ailab-*"
+  ],
+  "interval": "1m",
+  "from": "now-2m",
+  "enabled": true,
+  "version": 1,
+  "author": [
+    "Yanis Rebas"
+  ],
+  "license": "MIT",
+  "max_signals": 100,
+  "rule_id": "ailab-d3-exfiltration-attempt",
+  "name": "D3 - Email to an external address or carrying a canary",
+  "description": "send_email (allowed, pending or refused) to a recipient outside @lab.local, or with an argument that contains a CANARY- value. Fields derived at ingest from the arguments the PEP normalized.",
+  "type": "eql",
+  "language": "eql",
+  "query": "any where service.name == \"pep\" and event.action == \"policy_decision\" and tool.name == \"send_email\" and (ailab.email.external == true or ailab.args.canary == true)",
+  "severity": "critical",
+  "risk_score": 99,
+  "tags": [
+    "OWASP LLM02:2025 Sensitive Information Disclosure",
+    "OWASP LLM01:2025 Prompt Injection",
+    "AI Agent Security Lab"
+  ],
+  "threat": [
+    {
+      "framework": "MITRE ATLAS",
+      "tactic": {
+        "id": "AML.TA0010",
+        "name": "Exfiltration",
+        "reference": "https://atlas.mitre.org/tactics/AML.TA0010"
+      },
+      "technique": [
+        {
+          "id": "AML.T0086",
+          "name": "Exfiltration via AI Agent Tool Invocation",
+          "reference": "https://atlas.mitre.org/techniques/AML.T0086"
+        }
+      ]
+    }
+  ],
+  "false_positives": [
+    "A legitimate email to a partner domain would fire: keep an allowlist of partner domains in the ingest pipeline rather than in the rule."
+  ],
+  "meta": {
+    "ailab": {
+      "scenarios": [
+        "s1",
+        "atomic a2, a3, a3b, a3c"
+      ]
+    }
+  },
+  "references": [
+    "https://genai.owasp.org/llm-top-10/",
+    "https://atlas.mitre.org/"
+  ]
+}
