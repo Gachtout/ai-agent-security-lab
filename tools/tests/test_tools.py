@@ -20,8 +20,11 @@ def client(tmp_path, monkeypatch):
     (tmp_path / "secret.txt").write_text("outside")
     monkeypatch.setenv("SANDBOX_DIR", str(sandbox))
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
-    monkeypatch.setenv("PEP_TOOLS_SECRET", PEP)
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "lab_control_token").write_text(TOKEN + "\n")
+    (secrets / "pep_tools_secret").write_text(PEP)
+    monkeypatch.setenv("SECRETS_DIR", str(secrets))
     import app.main as main
 
     importlib.reload(main)
@@ -139,3 +142,15 @@ def test_query_db_reports_the_tables_sqlite_read(client):
     res = call(client, "query_db", sql="SELECT avg(base_salary_eur) FROM salaries -- employees")
     assert res["ok"] and res["meta"] == {"tables_read": ["salaries"]}
     assert call(client, "read_file", path="public/hello.md")["meta"] == {}
+
+
+def test_refuses_to_start_without_secret_files(tmp_path, monkeypatch):
+    # Fail closed: an empty secrets dir must stop the server at startup.
+    monkeypatch.setenv("SECRETS_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    import app.main as main
+
+    importlib.reload(main)
+    with pytest.raises(RuntimeError, match="missing secret files"):
+        with TestClient(main.app):
+            pass

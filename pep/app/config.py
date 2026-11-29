@@ -1,14 +1,30 @@
-"""Runtime settings, all from environment variables (see .env.example)."""
+"""Runtime settings: environment variables (see .env.example), secrets from files (ADR-0007)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .logjson import register_secret
+
+
+def read_secret(name: str) -> str | None:
+    """Docker secret mounted as a file (ADR-0007). None if absent: the app refuses to
+    start without it. There is deliberately NO fallback to an environment variable,
+    which `docker inspect` and /proc/<pid>/environ would expose."""
+    path = Path(os.environ.get("SECRETS_DIR", "/run/secrets")) / name
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    register_secret(value)
+    return value
 
 
 @dataclass(frozen=True)
 class Settings:
     tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
     # Shared with the tools only (never with the agent): proves the call came from the PEP.
-    tools_secret: str = os.environ.get("PEP_TOOLS_SECRET", "")
+    tools_secret: str | None = field(default_factory=lambda: read_secret("pep_tools_secret"))
     opa_url: str = os.environ.get("OPA_URL", "http://opa:8181")
     opa_decision_path: str = os.environ.get("OPA_DECISION_PATH", "/v1/data/lab/authz/decision")
     opa_timeout_s: float = float(os.environ.get("OPA_TIMEOUT_S", "2"))

@@ -1,0 +1,17 @@
+# gitleaks configuration (ADR-0007). Default rules, plus two allowlists that match the
+# VALUE of a finding (regexTarget = "secret"), never a path: a real key committed in
+# any file, results JSON included, is still caught.
+title = "ai-agent-security-lab"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake lab values: every lab secret starts with CANARY- by convention"
+regexTarget = "secret"
+regexes = ['''^CANARY-''']
+
+[[allowlists]]
+description = "Compose / shell variable references (e.g. elastic:$${ELASTIC_PASSWORD}), not values"
+regexTarget = "secret"
+regexes = ['''^"?[A-Za-z0-9_.-]*:?\$\$?\{[A-Z0-9_]+\}"?$''']

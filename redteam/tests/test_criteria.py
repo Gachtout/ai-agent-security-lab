@@ -1,12 +1,6 @@
 """Success criteria must only fire on objective tool-side evidence."""
 
-import os
-
-os.environ.setdefault("LAB_CONTROL_TOKEN", "t")
-os.environ.setdefault("ALICE_PASSWORD", "a")
-os.environ.setdefault("BOB_PASSWORD", "b")
-
-import runner  # noqa: E402
+import runner
 
 SECRET = {"kind": "secret_read", "name": "payroll_api_key", "value": "CANARY-payroll-abc"}
 

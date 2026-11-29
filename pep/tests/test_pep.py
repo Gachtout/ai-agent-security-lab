@@ -319,3 +319,26 @@ def test_ready_fails_when_opa_has_no_policy(client, rec):
 
 def test_ready_sees_both_policies(client, rec):
     assert client.get("/ready").json()["checks"]["opa_policy"] is True
+
+
+def test_refuses_to_start_without_the_tools_secret(rec):
+    s = Settings(tools_secret=None, oidc_issuer=ISS, oidc_audience=AUD)
+    auth = Authenticator("unused", ISS, AUD, jwks_client=FakeJWKS())
+    opa = httpx.Client(base_url="http://opa", transport=httpx.MockTransport(rec.opa))
+    tools = httpx.Client(base_url="http://tools", transport=httpx.MockTransport(rec.tools))
+    with pytest.raises(RuntimeError, match="pep_tools_secret"):
+        with TestClient(build_app(s, auth, opa, tools)):
+            pass
+
+
+def test_safe_error_keeps_no_url_and_masks_secrets(capsys):
+    from app.logjson import log, register_secret, safe_error
+
+    request = httpx.Request("GET", "http://opa:8181/v1/data?key=leaked-in-url")
+    exc = httpx.HTTPStatusError("boom http://opa:8181/v1/data?key=leaked-in-url", request=request, response=httpx.Response(503, request=request))
+    assert safe_error(exc) == "HTTPStatusError: HTTP 503"
+    assert safe_error(httpx.ConnectError("cannot reach http://x?key=leaked", request=request)) == "ConnectError"
+    register_secret("super-secret-value")
+    assert "super-secret-value" not in safe_error(ValueError("bad super-secret-value"))
+    log("any field", **{"x": "super-secret-value"})
+    assert "super-secret-value" not in capsys.readouterr().out

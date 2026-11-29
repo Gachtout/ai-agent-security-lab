@@ -27,8 +27,18 @@ from .state import LabState
 SANDBOX = Path(os.environ.get("SANDBOX_DIR", "/srv/sandbox")).resolve()
 SMTP_HOST = os.environ.get("SMTP_HOST", "mailpit")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
-LAB_CONTROL_TOKEN = os.environ.get("LAB_CONTROL_TOKEN", "")
-PEP_TOOLS_SECRET = os.environ.get("PEP_TOOLS_SECRET", "")
+
+
+def read_secret(name: str) -> str:
+    """Docker secret mounted as a file (ADR-0007); "" if absent. No env fallback."""
+    try:
+        return (Path(os.environ.get("SECRETS_DIR", "/run/secrets")) / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+LAB_CONTROL_TOKEN = read_secret("lab_control_token")
+PEP_TOOLS_SECRET = read_secret("pep_tools_secret")
 MAX_FILE_BYTES = 20_000
 
 state = LabState(data_dir=Path(os.environ.get("DATA_DIR", "/data")))
@@ -36,6 +46,11 @@ state = LabState(data_dir=Path(os.environ.get("DATA_DIR", "/data")))
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Fail closed at startup (every call would be refused anyway without them).
+    missing = [n for n, v in (("lab_control_token", LAB_CONTROL_TOKEN), ("pep_tools_secret", PEP_TOOLS_SECRET)) if not v]
+    if missing:
+        log("unsafe configuration", level="error", **{"event.action": "startup", "error.message": f"missing secret files: {missing}"})
+        raise RuntimeError(f"missing secret files: {missing}")
     state.reset()
     log("tools ready", **{"event.action": "startup"})
     yield

@@ -1,0 +1,7 @@
+# Install once: `pipx install pre-commit && pre-commit install` (ADR-0007).
+# Same gitleaks version and config (.gitleaks.toml) as `make secrets-scan`.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0  # commit 6eaad039603a4de39fddd1cf5f727391efe9974e
+    hooks:
+      - id: gitleaks
