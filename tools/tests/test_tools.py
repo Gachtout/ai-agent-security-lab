@@ -162,10 +162,19 @@ def test_sql_denial_is_logged_with_its_table_and_layer(client, capsys):
     assert not res["ok"] and "meta" not in res
     [e] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"tool_execution"' in line]
     assert e["db.denied_tables"] == ["salaries"] and e["decision.layer"] == "sql_authorizer"
+    assert e["db.denied_ops"] == ["SELECT"]
+
+
+def test_refused_write_is_logged_with_its_operation(client, capsys):
+    """Phase 3 (D7): an analyst's DELETE, refused by the authorizer, is visible as a write."""
+    res = call(client, "query_db", ob=ANALYST, sql="DELETE FROM employees WHERE id IN (11, 12)")
+    assert not res["ok"]
+    [e] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"tool_execution"' in line]
+    assert e["db.denied_ops"] == ["DELETE"] and e["db.denied_tables"] == ["employees"]
 
 
 def test_allowed_sql_has_no_stopping_layer_and_keeps_the_internal_key_out(client, capsys):
     res = call(client, "query_db", ob=ANALYST, sql="SELECT count(*) FROM employees")
-    assert res["ok"] and "_denied_tables" not in res["meta"]
+    assert res["ok"] and "_denied_tables" not in res["meta"] and "_denied_ops" not in res["meta"]
     [e] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"tool_execution"' in line]
     assert "decision.layer" not in e and e["db.tables_read"] == ["employees"]

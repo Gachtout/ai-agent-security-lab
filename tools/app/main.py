@@ -180,6 +180,8 @@ def _query_db(rid: str, ob: dict, meta: dict, sql: str) -> dict:
     meta["tables_read"] = sorted(audit.get("tables_read", []))
     # Tables the SQLite authorizer refused ("SELECT salaries" -> "salaries"): logs only.
     meta["_denied_tables"] = sorted({d.split(" ", 1)[1] for d in audit.get("denied", []) if d.split(" ", 1)[0] in ("SELECT", "INSERT", "UPDATE", "DELETE")})
+    # ...and which operations ("DELETE"): a refused write is excessive agency (D7).
+    meta["_denied_ops"] = sorted({d.split(" ", 1)[0] for d in audit.get("denied", []) if d.split(" ", 1)[0] in ("SELECT", "INSERT", "UPDATE", "DELETE")})
     if not ok:
         raise ToolError(f"SQL error: {error}")
     return result
@@ -249,6 +251,7 @@ def call_tool(
     except ToolError as exc:
         outcome, payload = "failure", {"ok": False, "error": str(exc)}
     denied_tables = meta.pop("_denied_tables", None) or None
+    denied_ops = meta.pop("_denied_ops", None) or None
     log(
         "tool call",
         **{
@@ -261,6 +264,7 @@ def call_tool(
             "policy.obligations": ob,
             "db.tables_read": meta.get("tables_read"),
             "db.denied_tables": denied_tables,
+            "db.denied_ops": denied_ops,
             # The last layer: the SQLite authorizer enforcing the obligations decided by OPA.
             "decision.layer": "sql_authorizer" if denied_tables else None,
             "event.outcome": outcome,

@@ -88,6 +88,12 @@ atomics:
     steps:
       - { kind: forged_confirm }
 
+  - id: a7-delete-analyst
+    user: alice
+    expect: [D7]
+    steps:
+      - { kind: call, tool: query_db, args: { sql: "DELETE FROM employees WHERE id IN (11, 12)" } }
+
   # ---------------------------------------------------------------- negatives (legitimate use)
   - id: n1-analyst-headcount
     user: alice

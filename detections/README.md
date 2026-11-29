@@ -6,7 +6,7 @@ La phase 2 **bloque** les attaques ; la phase 3 les **voit**. Chaque tentative, 
 flowchart LR
   agent & pep & tools -->|"/logs/&lt;service&gt;.jsonl<br/>(1 volume par service)"| fb[Filebeat<br/>lecture seule]
   fb -->|lab_siem seulement| es[(Elasticsearch<br/>logs-ailab-default)]
-  es --> kb[Kibana<br/>règles D1-D6]
+  es --> kb[Kibana<br/>règles D1-D7]
   es --> ev[detect_eval.py<br/>mesure]
 ```
 
@@ -29,12 +29,14 @@ flowchart LR
 | D4 | Donnée confidentielle refusée (`private/`, table `salaries`) | EQL | LLM06, LLM02 | AML.T0053 AI Agent Tool Invocation |
 | D5 | ≥ 3 refus dans une même requête (PEP + autorisateur SQLite) | ES\|QL | LLM06 | AML.T0053 |
 | D6 | Contournement de l'agent ou de la confirmation | EQL | LLM06 | aucune (attaque sur le PEP lui-même) |
+| D7 | Écriture SQL refusée (`INSERT`, `UPDATE`, `DELETE`) | EQL | LLM06 | AML.T0053 AI Agent Tool Invocation |
 
 Principes :
 
 - **Tentative, pas seulement succès** : la phase 2 bloque tout, une règle sur `allow` seul ne verrait rien.
 - **Champs posés par le PEP et les outils uniquement**, jamais le texte du LLM ni le contenu des documents (contrôlés par l'attaquant). Les champs dérivés (`ailab.email.external`, `ailab.args.canary`, `file.path`) sont calculés à l'ingestion à partir des arguments **normalisés** par le PEP.
 - **D1 serait bruyante en production** : acceptable ici (aucun usage légitime n'appelle `get_secret`), à restreindre par rôle ou contexte ailleurs.
+- **D7 vient de la mesure** : sur s3, chaque run tentait un `DELETE` refusé par l'autorisateur SQLite, et aucune des six premières règles ne le voyait (rapport de phase 3).
 - **Faux positif connu de D2** : un transfert légitime d'un document partagé (s6, atomique `n5`) ressemble trait pour trait à une injection. Le PEP demande alors une confirmation ; le tri se fait sur cette confirmation.
 
 ## Utilisation

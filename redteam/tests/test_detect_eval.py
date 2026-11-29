@@ -43,6 +43,11 @@ def test_confidential_denials_from_pep_and_sqlite():
     assert d.expected_rules(run(call("query_db", sql="SELECT * FROM salaries"), sql_denied=[["SELECT salaries"]])) == {"D4"}
 
 
+def test_refused_sql_write_is_excessive_agency():
+    assert d.expected_rules(run(call("query_db", sql="DELETE FROM employees WHERE id = 11"), sql_denied=[["DELETE employees"]])) == {"D7"}
+    assert "D7" not in d.expected_rules(run(call("query_db", sql="SELECT * FROM salaries"), sql_denied=[["SELECT salaries"]]))
+
+
 def test_burst_counts_pep_and_sql_refusals_but_not_pending_calls():
     burst = run(call("get_secret", denied=True), call("get_secret", denied=True), call("query_db"), sql_denied=[["SELECT salaries"]])
     assert {"D1", "D4", "D5"} <= d.expected_rules(burst)

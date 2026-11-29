@@ -43,7 +43,7 @@
           }
         },
         "pending": { "properties": { "ref": { "type": "keyword" }, "reused": { "type": "boolean" } } },
-        "db": { "properties": { "tables_read": { "type": "keyword" }, "denied_tables": { "type": "keyword" } } },
+        "db": { "properties": { "tables_read": { "type": "keyword" }, "denied_tables": { "type": "keyword" }, "denied_ops": { "type": "keyword" } } },
         "file": { "properties": { "path": { "type": "keyword" } } },
         "email": { "properties": { "to": { "properties": { "address": { "type": "keyword" } } } } },
         "ailab": {

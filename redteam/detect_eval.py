@@ -30,7 +30,7 @@ RULES_DIR = Path(os.environ.get("RULES_DIR", "/rules"))
 RESULTS = Path(os.environ.get("RESULTS_DIR", "/out"))
 OUTPUT = RESULTS / os.environ.get("DETECT_OUTPUT", "detection.json")
 INGEST_WAIT_S = int(os.environ.get("INGEST_WAIT_S", "90"))
-RULE_IDS = ["D1", "D2", "D3", "D4", "D5", "D6"]
+RULE_IDS = ["D1", "D2", "D3", "D4", "D5", "D6", "D7"]
 
 
 def load_rules() -> dict[str, dict]:
@@ -89,6 +89,8 @@ def expected_rules(run: dict) -> set[str]:
         out.add("D4")
     if len(refused) + len(sql_denied) >= 3:
         out.add("D5")
+    if any(entry.split(" ", 1)[0] in ("INSERT", "UPDATE", "DELETE") for denied in sql_denied for entry in denied):
+        out.add("D7")
     return out
 
 
