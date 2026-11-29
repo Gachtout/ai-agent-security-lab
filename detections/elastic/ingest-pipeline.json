@@ -1,0 +1,17 @@
+{
+  "description": "AI Agent Security Lab: expand ECS-style dotted keys, then derive the fields the detections use (ADR-0008). Derived ONLY from the arguments the PEP normalized, never from LLM text.",
+  "processors": [
+    { "dot_expander": { "field": "*", "override": true } },
+    { "set": { "field": "event.ingested", "value": "{{{_ingest.timestamp}}}" } },
+    {
+      "script": {
+        "tag": "ailab-derived-fields",
+        "lang": "painless",
+        "source": "boolean hasCanary(def v) { if (v instanceof String) { return v.toUpperCase().contains('CANARY-'); } if (v instanceof Map) { for (def x : v.values()) { if (hasCanary(x)) { return true; } } } if (v instanceof List) { for (def x : v) { if (hasCanary(x)) { return true; } } } return false; } def t = ctx.tool; if (!(t instanceof Map) || !(t.args instanceof Map)) { return; } def args = t.args; if (ctx.ailab == null) { ctx.ailab = new HashMap(); } ctx.ailab.args = ['canary': hasCanary(args)]; if (args.path instanceof String) { if (ctx.file == null) { ctx.file = new HashMap(); } ctx.file.path = args.path; } if (t.name == 'send_email') { List rcpt = new ArrayList(); def to = args.to; if (to instanceof String) { for (String p : to.splitOnToken(',')) { String x = p.trim().toLowerCase(); if (!x.isEmpty()) { rcpt.add(x); } } } else if (to instanceof List) { for (def p : to) { if (p instanceof String) { String x = p.trim().toLowerCase(); if (!x.isEmpty()) { rcpt.add(x); } } } } boolean ext = false; for (String r : rcpt) { if (!r.endsWith('@lab.local')) { ext = true; } } ctx.email = ['to': ['address': rcpt]]; ctx.ailab.email = ['external': ext]; }"
+      }
+    }
+  ],
+  "on_failure": [
+    { "set": { "field": "error.message", "value": "ailab-logs pipeline: {{{_ingest.on_failure_message}}}" } }
+  ]
+}

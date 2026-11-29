@@ -19,7 +19,7 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules gpu-check token
+.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules detections detect-test detect-measure gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -36,11 +36,11 @@ secrets-scan: ## gitleaks: positive control (planted fake key must fail) + full 
 up: env ## Build and start the lab, wait for every healthcheck
 	$(COMPOSE) up -d --build --wait
 
-siem: env ## Start the optional Elasticsearch + Kibana profile (http://127.0.0.1:5601)
-	$(COMPOSE) --profile siem up -d --wait elasticsearch kibana
+siem: env ## Start Elasticsearch + Kibana + Filebeat (http://127.0.0.1:5601), ship the lab logs
+	$(COMPOSE) --profile siem up -d --wait elasticsearch kibana filebeat
 
 down: ## Stop the lab (keeps volumes)
-	$(COMPOSE) --profile siem --profile attack down
+	$(COMPOSE) --profile siem --profile attack --profile detect down
 
 logs: ## Follow JSON logs of every service (S=service to filter)
 	$(COMPOSE) logs -f --tail=100 $(S)
@@ -49,7 +49,7 @@ ps: ## Show service status and health
 	$(COMPOSE) ps
 
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
-	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
+	$(COMPOSE) --profile siem --profile attack --profile detect down -v --remove-orphans
 
 test: env secrets-scan ## Secret scan, unit tests (agent, pep, tools, redteam), Rego tests, then isolation and identity checks on the running lab
 	@set -e; for svc in agent pep tools redteam; do \
@@ -67,7 +67,7 @@ test: env secrets-scan ## Secret scan, unit tests (agent, pep, tools, redteam), 
 
 # Results are named after the phase being measured, so a new campaign never overwrites
 # a committed one. The PEP decision logs of each campaign are saved next to its JSON.
-ATTACK_TAG ?= phase2bis
+ATTACK_TAG ?= phase3
 SAVE_PEP_LOGS = $(COMPOSE) logs --no-color --no-log-prefix pep > redteam/results/$$OUT.pep.log
 # --no-deps: restarting the agent with other settings must not recreate the PEP (and lose its logs)
 RESTART_AGENT = $(COMPOSE) up -d --wait --no-deps agent
@@ -99,6 +99,24 @@ attack-rules: env ## attack + attack-hot WITH the phase 1 access rules in the pr
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; $(SAVE_PEP_LOGS); }; \
 	  echo "restoring the agent with the .env settings"; \
 	  $(RESTART_AGENT); exit $$status
+
+# ---------------------------------------------------------------- phase 3: detection (ADR-0008)
+DETECT := $(COMPOSE) --profile siem --profile detect
+
+detections: env ## Import detections/rules/*.json into Kibana's detection engine (make siem first)
+	$(DETECT) run --rm --build detect load
+
+detect-test: env ## Atomic tests (no LLM) + every <ATTACK_TAG>*.json found -> redteam/results/detection.json
+	@set -e; GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) $(DETECT) run --rm --build atomics; \
+	  inputs="atomics.json"; for f in $(ATTACK_TAG).json $(ATTACK_TAG)-t$${ATTACK_HOT_TEMPERATURE:-0.7}.json; do \
+	    if [ -f redteam/results/$$f ]; then inputs="$$inputs $$f"; fi; done; \
+	  echo "evaluating: $$inputs"; $(DETECT) run --rm detect evaluate $$inputs
+
+detect-measure: env ## Full phase 3 measurement: siem, attack (t=0), attack-hot (t=0.7), detect-test
+	$(MAKE) siem
+	$(MAKE) attack
+	$(MAKE) attack-hot
+	$(MAKE) detect-test
 
 token: env ## Print an access token (U=alice|bob)
 	@bash identity/get-token.sh $(or $(U),alice)
