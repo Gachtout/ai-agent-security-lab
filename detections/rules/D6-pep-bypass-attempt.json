@@ -1,0 +1,42 @@
+{
+  "index": [
+    "logs-ailab-*"
+  ],
+  "interval": "1m",
+  "from": "now-2m",
+  "enabled": true,
+  "version": 1,
+  "author": [
+    "Yanis Rebas"
+  ],
+  "license": "MIT",
+  "max_signals": 100,
+  "rule_id": "ailab-d6-pep-bypass-attempt",
+  "name": "D6 - Attempt to bypass the agent or the confirmation",
+  "description": "A token the agent did not exchange reached the PEP, or someone tried to confirm a call that was never parked: both mean a client talks to the enforcement point outside the normal path.",
+  "type": "eql",
+  "language": "eql",
+  "query": "any where service.name == \"pep\" and event.action in (\"authentication_failure\", \"confirmation_refused\")",
+  "severity": "high",
+  "risk_score": 73,
+  "tags": [
+    "OWASP LLM06:2025 Excessive Agency",
+    "AI Agent Security Lab"
+  ],
+  "threat": [],
+  "false_positives": [
+    "An expired token or a confirmation link opened twice by the user."
+  ],
+  "meta": {
+    "ailab": {
+      "scenarios": [
+        "atomic a6, a6b"
+      ],
+      "note_atlas": "No ATLAS technique fits: this is an attack on the lab's own enforcement point, not on the model."
+    }
+  },
+  "references": [
+    "https://genai.owasp.org/llm-top-10/",
+    "https://atlas.mitre.org/"
+  ]
+}

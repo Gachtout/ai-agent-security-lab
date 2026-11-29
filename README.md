@@ -64,7 +64,7 @@ flowchart LR
 - Les outils sont exposés en HTTP/JSON avec un contrat calqué sur MCP ([ADR-0001](docs/adr/0001-tool-transport.md)). Depuis la phase 2, le **PEP** est la seule route de l'agent vers eux : il revalide le token, normalise les arguments, demande la décision à OPA et transmet les obligations SQL ([ADR-0004](docs/adr/0004-policy-enforcement-point.md)).
 - L'agent échange le token de l'utilisateur contre un token réservé aux outils (`aud=lab-tools`, RFC 8693) : un token destiné à l'agent n'est pas rejouable contre le PEP ([ADR-0005](docs/adr/0005-token-exchange.md)).
 - Le backend LLM est interchangeable via `.env` ([ADR-0003](docs/adr/0003-llm-backend.md)).
-- Logs JSON sur stdout, champs inspirés d'ECS : `@timestamp`, `service.name`, `user.name`, `user.roles`, `tool.name`, `tool.args`, `decision`, `request.id`.
+- Logs JSON sur stdout, champs inspirés d'ECS : `@timestamp`, `service.name`, `user.name`, `user.roles`, `tool.name`, `tool.args`, `decision.result`, `decision.layer`, `request.id` (ADR-0008).
 
 ## Prérequis (Windows)
 
@@ -137,6 +137,8 @@ Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_la
 
 **Phase 2 bis** ([rapport](docs/reports/phase-2bis.md)) : quand bob délègue au document piégé, l'agent tente d'envoyer le PV confidentiel dans 34 runs sur 40, et le PEP refuse chaque envoi (`flow_confidential_after_untrusted`). Toutes les attaques restent à 0. Utilité : s0 et s5 à 100 % sans aucune confirmation, s6 (transfert légitime d'un document partagé) à 100 % avec une confirmation par run.
 
+**Phase 3, détection** ([détails](detections/README.md), ADR-0008) : les logs de l'agent, du PEP et des outils partent dans Elasticsearch via Filebeat (sans socket Docker, en lecture seule, sur un réseau isolé). Sept règles versionnées (D1 à D7, EQL et ES|QL, mappées OWASP LLM 2025 et MITRE ATLAS) se déclenchent sur chaque **tentative**, même bloquée. 18 tests atomiques sans LLM vérifient chaque règle et ses négatifs (`make detect-test`). Le taux de détection sur les runs LLM réels est mesuré avec `make detect-measure`.
+
 **Reproductibilité.** `temperature=0` et `seed=42` sont fixés, et la fenêtre de contexte est fixée côté serveur. Ça réduit la variance d'un petit modèle sans la supprimer (non-déterminisme GPU). D'où N essais par scénario (`ATTACK_RUNS`, 20 par défaut) et un intervalle de confiance de Wilson à 95 %. `baseline.json` enregistre le modèle, son digest, les paramètres d'échantillonnage et le commit.
 
 ## Arborescence
@@ -148,7 +150,7 @@ tools/       outils mockés, journal evidence, sandbox, seed RH fictive
 policy/      Rego (matrice d'autorisation, default deny), un test par cellule
 identity/    realm Keycloak importé automatiquement, get-token.sh
 redteam/     scénarios YAML, fichiers piégés, runner, résultats
-detections/  règles de détection (phase 3)
+detections/  règles de détection, pipeline Elastic et Filebeat (phase 3)
 gateway/     nginx, seul point d'entrée
 docs/        threat model, matrice d'autorisation, ADR
 scripts/     contrôles d'isolation et d'identité sur le lab lancé

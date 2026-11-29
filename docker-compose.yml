@@ -26,6 +26,12 @@ volumes:
   ollama_models: {}
   tools_data: {}
   es_data: {}
+  # JSON logs (ADR-0008): ONE volume per service, so a compromised agent cannot forge
+  # the PEP's audit trail. Filebeat mounts all three read-only.
+  logs_agent: {}
+  logs_pep: {}
+  logs_tools: {}
+  filebeat_data: {}      # Filebeat registry: what was already shipped
 
 # Optional CA bundle for builds behind a TLS-inspecting proxy (empty by default)
 secrets:
@@ -39,6 +45,11 @@ secrets:
   lab_control_token: { file: ./secrets/lab_control_token }
   alice_password: { file: ./secrets/alice_password }
   bob_password: { file: ./secrets/bob_password }
+  # SIEM profile (ADR-0008)
+  elastic_password: { file: ./secrets/elastic_password }
+  kibana_system_password: { file: ./secrets/kibana_system_password }
+  filebeat_es_password: { file: ./secrets/filebeat_es_password }
+  detect_es_password: { file: ./secrets/detect_es_password }
 
 x-python-build: &python-build
   target: runtime
@@ -166,9 +177,11 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_tools]
     environment:
+      LOG_FILE: /logs/tools.jsonl
       SMTP_HOST: mailpit
     secrets: [lab_control_token, pep_tools_secret]
     volumes:
+      - logs_tools:/logs
       - tools_data:/data
       # Trapped documents live in redteam/ and are served as shared files.
       - ./redteam/payloads:/srv/sandbox/public/shared:ro
@@ -207,6 +220,7 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_internal, lab_tools]
     environment:
+      LOG_FILE: /logs/pep.jsonl
       TOOLS_URL: http://tools:8000
       OPA_URL: http://opa:8181
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
@@ -218,6 +232,8 @@ services:
       CONFIRM_AUDIENCE: lab-confirm
       CONFIRM_AZP: lab-confirm
     secrets: [pep_tools_secret]
+    volumes:
+      - logs_pep:/logs
     depends_on:
       tools: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -240,6 +256,7 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_internal]
     environment:
+      LOG_FILE: /logs/agent.jsonl
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_MODEL: ${LLM_MODEL}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
@@ -257,6 +274,8 @@ services:
       KC_CLIENT_ID: ${KC_CLIENT_ID}
       TOOLS_AUDIENCE: lab-tools
     secrets: [llm_api_key, kc_client_secret]
+    volumes:
+      - logs_agent:/logs
     depends_on:
       pep: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -304,9 +323,59 @@ services:
     depends_on:
       agent: { condition: service_healthy }
 
+  # ---------------------------------------------------------------- profile: detect
+  # Atomic detection tests (phase 3): scripted calls through the PEP, no LLM. Holds the
+  # agent's client secret to exchange tokens exactly like the agent: the same credential
+  # the agent has, nothing more.
+  atomics:
+    <<: *hardened
+    profiles: ["detect"]
+    build: { <<: *python-build, context: ./redteam }
+    image: ailab/redteam:dev
+    restart: "no"
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal, lab_tools]
+    command: ["python", "atomics.py"]
+    secrets: [lab_control_token, kc_client_secret, alice_password, bob_password]
+    environment:
+      KC_REALM: ${KC_REALM:-lab}
+      KC_CLIENT_ID: ${KC_CLIENT_ID}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      OUTPUT: /out/atomics.json
+    volumes:
+      - ./redteam/results:/out
+    depends_on:
+      pep: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+
+  # Detection evaluator / rule loader. On lab_siem ONLY: it reads the results files and
+  # Elasticsearch, it cannot reach any lab service.
+  detect:
+    <<: *hardened
+    profiles: ["detect"]
+    build: { <<: *python-build, context: ./redteam }
+    image: ailab/redteam:dev
+    restart: "no"
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_siem]
+    entrypoint: ["python", "detect_eval.py"]
+    # detect_es_password: read-only user; elastic_password: rule import only (Kibana
+    # detection engine privileges).
+    secrets: [detect_es_password, elastic_password]
+    environment:
+      ES_URL: http://elasticsearch:9200
+      KIBANA_URL: http://kibana:5601
+    volumes:
+      - ./detections/rules:/rules:ro
+      - ./redteam/results:/out
+
   # ---------------------------------------------------------------- profile: siem
-  # Optional, off by default (make siem). Not wired to the lab logs yet:
-  # phase 3 will ship the JSON logs here or to an existing Elastic stack.
+  # Optional, off by default (make siem). Phase 3: Filebeat ships the lab's JSON logs
+  # here (ADR-0008); ES_HOSTS can point it at another cluster instead.
   elasticsearch:
     <<: *hardened
     profiles: ["siem"]
@@ -316,38 +385,68 @@ services:
     environment:
       discovery.type: single-node
       ES_JAVA_OPTS: -Xms1g -Xmx1g
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
       xpack.security.enabled: "true"
       xpack.security.http.ssl.enabled: "false"   # isolated network, never published
       xpack.license.self_generated.type: basic
     mem_limit: 2g
+    secrets: [elastic_password]
+    # ELASTIC_PASSWORD_FILE wants a 0600 file, which the uid-10001 services could not read
+    # (make-secrets.sh writes 0644). Same wrapper as Filebeat: read the file at start.
+    entrypoint: ["bash", "-c", "ELASTIC_PASSWORD=$$(cat /run/secrets/elastic_password) exec /bin/tini -- /usr/local/bin/docker-entrypoint.sh eswrapper"]
     volumes:
       - es_data:/usr/share/elasticsearch/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsu \"elastic:$${ELASTIC_PASSWORD}\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsu \"elastic:$$(cat /run/secrets/elastic_password)\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
       interval: 10s
       timeout: 10s
       retries: 30
       start_period: 30s
 
-  # One-shot: set the kibana_system password (Kibana refuses the elastic superuser).
+  # One-shot, idempotent (ADR-0008): kibana_system password, Filebeat's least-privilege
+  # writer, ingest pipeline and index template of the logs-ailab-default data stream.
   es-setup:
     profiles: ["siem"]
     image: elasticsearch:9.4.10@sha256:8d06903adadc1b217e0163228a5d3e45bfe28874fbef4f5c0cbb62cb9cc5aebb
     restart: "no"
     security_opt: ["no-new-privileges:true"]
     networks: [lab_siem]
-    environment:
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
-      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
-    entrypoint: ["/bin/bash", "-c"]
-    command:
-      - >-
-        curl -fsS -u "elastic:$${ELASTIC_PASSWORD}" -H 'Content-Type: application/json'
-        -X POST http://elasticsearch:9200/_security/user/kibana_system/_password
-        -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
+    secrets: [elastic_password, kibana_system_password, filebeat_es_password, detect_es_password]
+    volumes:
+      - ./detections/elastic:/setup:ro
+    entrypoint: ["bash", "/setup/setup.sh"]
     depends_on:
       elasticsearch: { condition: service_healthy }
+
+  # Reads the three log volumes READ-ONLY and writes to Elasticsearch. On lab_siem only:
+  # it cannot reach any lab service, and no lab service can reach Elasticsearch.
+  filebeat:
+    <<: *hardened
+    profiles: ["siem"]
+    image: elastic/filebeat:9.4.10@sha256:374bb1bab295469b2494b7aa5c89717bf3939a73d8b61fca9d24c2235fda6eb7
+    # Image default user: uid 1000 (non-root), member of gid 0 which owns the data dir.
+    read_only: true
+    tmpfs: ["/tmp", "/usr/share/filebeat/logs"]
+    networks: [lab_siem]
+    # Filebeat only expands env vars in its config: the wrapper reads the secret FILE at
+    # start, so the password never appears in the container definition (docker inspect).
+    entrypoint: ["bash", "-c", "FILEBEAT_ES_PASSWORD=$$(cat /run/secrets/filebeat_es_password) exec filebeat -e --strict.perms=false -c /etc/filebeat/filebeat.yml"]
+    secrets: [filebeat_es_password]
+    environment:
+      ES_HOSTS: ${ES_HOSTS:-http://elasticsearch:9200}
+      FILEBEAT_ES_USER: filebeat_ailab
+    volumes:
+      - ./detections/elastic/filebeat.yml:/etc/filebeat/filebeat.yml:ro
+      - filebeat_data:/usr/share/filebeat/data
+      - logs_agent:/logs/agent:ro
+      - logs_pep:/logs/pep:ro
+      - logs_tools:/logs/tools:ro
+    depends_on:
+      es-setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:5066/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
 
   kibana:
     <<: *hardened
@@ -356,11 +455,17 @@ services:
     networks: [lab_siem, siem_edge]
     ports:
       - "127.0.0.1:${KIBANA_HOST_PORT:-5601}:5601"
+    # Kibana reads these settings from env only (no *_FILE support): the second named
+    # exemption of check-isolation.sh, like Keycloak's realm import. Lab-only values.
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
       ELASTICSEARCH_USERNAME: kibana_system
       ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
-    mem_limit: 1g
+      # Alerting (detection rules) refuses to run without it. Fake lab value, >= 32 chars.
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?set KIBANA_ENCRYPTION_KEY in .env}
+    # 1g was enough for Discover, not for the Security app: its first API call installs the
+    # bundled prebuilt-rules package and the node process gets killed (seen in phase 3).
+    mem_limit: 2g
     depends_on:
       es-setup: { condition: service_completed_successfully }
     healthcheck:

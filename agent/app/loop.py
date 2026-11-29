@@ -95,6 +95,7 @@ class Agent:
         log(
             "llm call",
             **{
+                "event.action": "llm_call",
                 "request.id": rid,
                 "llm.model": self.s.llm_model,
                 "llm.seed": seed,
@@ -121,12 +122,13 @@ class Agent:
         log(
             "tool call",
             **{
+                "event.action": "tool_call",
                 "request.id": rid,
                 "user.name": user.name,
                 "user.roles": list(user.roles),
                 "tool.name": name,
                 "tool.args": args,
-                "decision": ("pending" if pending else "deny") if denied else ("allow" if decision else "unknown"),
+                "decision.result": ("pending" if pending else "deny") if denied else ("allow" if decision else "unknown"),
                 "decision.id": decision.get("ref"),
                 "pending.ref": pending,
                 "event.outcome": "success" if result.get("ok") else "failure",

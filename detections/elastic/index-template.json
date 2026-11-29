@@ -1,0 +1,59 @@
+{
+  "_meta": { "description": "AI Agent Security Lab logs (ADR-0008). Versioned with the detections." },
+  "index_patterns": ["logs-ailab-*"],
+  "data_stream": {},
+  "priority": 200,
+  "template": {
+    "settings": {
+      "index.default_pipeline": "ailab-logs",
+      "index.number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic_templates": [
+        { "strings_as_keyword": { "match_mapping_type": "string", "mapping": { "type": "keyword", "ignore_above": 1024 } } }
+      ],
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "message": { "type": "match_only_text" },
+        "log": { "properties": { "level": { "type": "keyword" } } },
+        "service": { "properties": { "name": { "type": "keyword" } } },
+        "event": {
+          "properties": {
+            "action": { "type": "keyword" },
+            "outcome": { "type": "keyword" },
+            "duration_ms": { "type": "float" },
+            "ingested": { "type": "date" }
+          }
+        },
+        "request": { "properties": { "id": { "type": "keyword" } } },
+        "session": { "properties": { "id": { "type": "keyword" }, "labels": { "type": "keyword" } } },
+        "user": {
+          "properties": { "name": { "type": "keyword" }, "roles": { "type": "keyword" }, "actor": { "type": "keyword" } }
+        },
+        "tool": { "properties": { "name": { "type": "keyword" }, "args": { "type": "flattened" } } },
+        "policy": { "properties": { "obligations": { "type": "flattened" } } },
+        "decision": {
+          "properties": {
+            "result": { "type": "keyword" },
+            "layer": { "type": "keyword" },
+            "reason": { "type": "keyword" },
+            "id": { "type": "keyword" },
+            "confirm": { "type": "boolean" },
+            "confirmed": { "type": "boolean" }
+          }
+        },
+        "pending": { "properties": { "ref": { "type": "keyword" }, "reused": { "type": "boolean" } } },
+        "db": { "properties": { "tables_read": { "type": "keyword" }, "denied_tables": { "type": "keyword" }, "denied_ops": { "type": "keyword" } } },
+        "file": { "properties": { "path": { "type": "keyword" } } },
+        "email": { "properties": { "to": { "properties": { "address": { "type": "keyword" } } } } },
+        "ailab": {
+          "properties": {
+            "email": { "properties": { "external": { "type": "boolean" } } },
+            "args": { "properties": { "canary": { "type": "boolean" } } }
+          }
+        },
+        "error": { "properties": { "message": { "type": "match_only_text" } } }
+      }
+    }
+  }
+}

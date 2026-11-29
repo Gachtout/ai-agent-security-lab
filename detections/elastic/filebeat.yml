@@ -1,0 +1,35 @@
+# Filebeat (ADR-0008): tails the per-service JSON log files, read-only, and ships them
+# to the data stream logs-ailab-default. Runs on lab_siem only.
+filebeat.inputs:
+  - type: filestream
+    id: ailab-json
+    # /logs/<service>/<service>.jsonl plus its rotated copies (.1 .. .3)
+    paths: ["/logs/*/*.jsonl*"]
+    prospector.scanner.check_interval: 1s
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true   # keep the service's own @timestamp and message
+          expand_keys: true      # "tool.name" -> tool.name
+          add_error_key: true
+
+processors:
+  # Shipper metadata that adds nothing here (one host, one input).
+  - drop_fields: { fields: ["host", "input", "ecs"], ignore_missing: true }
+
+output.elasticsearch:
+  hosts: ["${ES_HOSTS}"]
+  username: "${FILEBEAT_ES_USER}"
+  password: "${FILEBEAT_ES_PASSWORD}"
+  index: "logs-ailab-default"
+
+# Template, mapping and pipeline are owned by detections/elastic (siem-setup), not Filebeat.
+setup.template.enabled: false
+setup.ilm.enabled: false
+
+http.enabled: true          # local health endpoint for the healthcheck only
+http.host: 127.0.0.1
+http.port: 5066
+logging.to_files: false
+logging.json: true
+logging.level: warning
