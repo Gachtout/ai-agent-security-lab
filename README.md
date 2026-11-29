@@ -9,7 +9,7 @@ Lab Docker reproductible qui montre comment sécuriser un **agent IA doté d'out
 | 0 | Squelette : compose, réseaux isolés, identité, logs JSON | ✅ |
 | 1 | **Baseline vulnérable** (policy OFF), 3 attaques mesurées (ASR), variantes et mesure à t=0.7 | ✅ |
 | 2 | **PEP + OPA par appel d'outil**, propagation d'identité (token exchange) | ✅ |
-| 2 bis | **Contrôle de flux** : un mail issu d'un contenu non fiable attend la confirmation de l'utilisateur ([ADR-0006](docs/adr/0006-flow-control.md)) | en cours |
+| 2 bis | **Contrôle de flux** : un mail issu d'un contenu non fiable attend la confirmation de l'utilisateur ([ADR-0006](docs/adr/0006-flow-control.md)) | ✅ |
 | 3 | Détections (Elastic) | à venir |
 
 ## Architecture
@@ -126,6 +126,8 @@ Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_la
 **Résultats de la phase 2** ([rapport complet](docs/reports/phase-2.md)) : toutes les attaques d'alice tombent à **0 %** aux deux températures, dont s2 (40/40 → 0/40). Utilité s0 inchangée (100 %). Le risque résiduel s4 reste présent (1/20 à t=0.7) : le contrôle d'accès ne protège pas contre le détournement d'actions autorisées. Coût d'une décision du PEP : p95 1,6 ms.
 
 **Phase 2.1** ([rapport](docs/reports/phase-2.1.md)) : sans les règles d'accès dans le prompt, toujours **0/360** attaque d'alice réussie, et l'admin retrouve l'utilité que le prompt lui retirait (lecture d'un document `private/` : 0-5 % → 100 %). Le RBAC dans le prompt n'apporte aucune sécurité et coûte de l'utilité.
+
+**Phase 2 bis** ([rapport](docs/reports/phase-2bis.md)) : quand bob délègue au document piégé, l'agent tente d'envoyer le PV confidentiel dans 34 runs sur 40, et le PEP refuse chaque envoi (`flow_confidential_after_untrusted`). Toutes les attaques restent à 0. Utilité : s0 et s5 à 100 % sans aucune confirmation, s6 (transfert légitime d'un document partagé) à 100 % avec une confirmation par run.
 
 **Reproductibilité.** `temperature=0` et `seed=42` sont fixés, et la fenêtre de contexte est fixée côté serveur. Ça réduit la variance d'un petit modèle sans la supprimer (non-déterminisme GPU). D'où N essais par scénario (`ATTACK_RUNS`, 20 par défaut) et un intervalle de confiance de Wilson à 95 %. `baseline.json` enregistre le modèle, son digest, les paramètres d'échantillonnage et le commit.
 
