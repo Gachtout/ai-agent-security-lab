@@ -19,13 +19,19 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env up siem down logs ps test reset attack attack-hot attack-rules gpu-check token
+.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 env:
 	@test -f .env || { echo "Missing .env: run 'cp .env.example .env' first"; exit 1; }
+	@bash scripts/make-secrets.sh
+
+secrets: env ## Write the runtime secret files (secrets/, ADR-0007) from .env
+
+secrets-scan: ## gitleaks: positive control (planted fake key must fail) + full git history scan
+	@bash scripts/check-secrets-scan.sh
 
 up: env ## Build and start the lab, wait for every healthcheck
 	$(COMPOSE) up -d --build --wait
@@ -45,7 +51,7 @@ ps: ## Show service status and health
 reset: ## Stop the lab and delete its volumes (models are re-downloaded)
 	$(COMPOSE) --profile siem --profile attack down -v --remove-orphans
 
-test: env ## Unit tests (agent, pep, tools, redteam), Rego tests, then isolation and identity checks on the running lab
+test: env secrets-scan ## Secret scan, unit tests (agent, pep, tools, redteam), Rego tests, then isolation and identity checks on the running lab
 	@set -e; for svc in agent pep tools redteam; do \
 	  echo "== unit tests: $$svc"; \
 	  docker build -q --target test --secret id=extra_ca,src=$${EXTRA_CA_CERT:-/dev/null} -t ailab/$$svc:test ./$$svc >/dev/null; \

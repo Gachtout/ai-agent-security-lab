@@ -31,6 +31,14 @@ volumes:
 secrets:
   extra_ca:
     file: ${EXTRA_CA_CERT:-/dev/null}
+  # Runtime secrets, mounted as files in /run/secrets (ADR-0007), never as env vars.
+  # Written by `make secrets` from .env into secrets/ (gitignored, directory 0700).
+  llm_api_key: { file: ./secrets/llm_api_key }
+  kc_client_secret: { file: ./secrets/kc_client_secret }
+  pep_tools_secret: { file: ./secrets/pep_tools_secret }
+  lab_control_token: { file: ./secrets/lab_control_token }
+  alice_password: { file: ./secrets/alice_password }
+  bob_password: { file: ./secrets/bob_password }
 
 x-python-build: &python-build
   target: runtime
@@ -116,7 +124,9 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_LOG_CONSOLE_OUTPUT: json
-      # Substituted into realm-export.json at import time
+      # Substituted into realm-export.json at import time. Keycloak only reads them from
+      # the environment: the one accepted exception to ADR-0007 (exempted by name in
+      # scripts/check-isolation.sh). Lab-only values, never reused elsewhere.
       KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
       ALICE_PASSWORD: ${ALICE_PASSWORD}
       BOB_PASSWORD: ${BOB_PASSWORD}
@@ -156,9 +166,8 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_tools]
     environment:
-      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN:?set LAB_CONTROL_TOKEN in .env}
-      PEP_TOOLS_SECRET: ${PEP_TOOLS_SECRET:?set PEP_TOOLS_SECRET in .env}
       SMTP_HOST: mailpit
+    secrets: [lab_control_token, pep_tools_secret]
     volumes:
       - tools_data:/data
       # Trapped documents live in redteam/ and are served as shared files.
@@ -199,7 +208,6 @@ services:
     networks: [lab_internal, lab_tools]
     environment:
       TOOLS_URL: http://tools:8000
-      PEP_TOOLS_SECRET: ${PEP_TOOLS_SECRET}
       OPA_URL: http://opa:8181
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
       OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
@@ -209,6 +217,7 @@ services:
       # Flow control (ADR-0006): confirmations need a token from the lab-confirm client
       CONFIRM_AUDIENCE: lab-confirm
       CONFIRM_AZP: lab-confirm
+    secrets: [pep_tools_secret]
     depends_on:
       tools: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -233,11 +242,12 @@ services:
     environment:
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_MODEL: ${LLM_MODEL}
-      LLM_API_KEY: ${LLM_API_KEY}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
       LLM_SEED: ${LLM_SEED:-42}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
-      AGENT_ALLOW_SEED_OVERRIDE: ${AGENT_ALLOW_SEED_OVERRIDE:-true}
+      # Seed override is refused at startup unless LAB_ENV=local (safe default: off)
+      AGENT_ALLOW_SEED_OVERRIDE: ${AGENT_ALLOW_SEED_OVERRIDE:-false}
+      LAB_ENV: ${LAB_ENV:-}
       AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-false}
       TOOLS_URL: http://pep:8000
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
@@ -245,8 +255,8 @@ services:
       OIDC_AUDIENCE: ${KC_CLIENT_ID}
       OIDC_TOKEN_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/token
       KC_CLIENT_ID: ${KC_CLIENT_ID}
-      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
       TOOLS_AUDIENCE: lab-tools
+    secrets: [llm_api_key, kc_client_secret]
     depends_on:
       pep: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -275,11 +285,8 @@ services:
     networks: [lab_internal, lab_tools]
     environment:
       ATTACK_RUNS: ${ATTACK_RUNS:-20}
-      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
       KC_REALM: ${KC_REALM:-lab}
       KC_PORTAL_CLIENT_ID: ${KC_PORTAL_CLIENT_ID:-lab-portal}
-      ALICE_PASSWORD: ${ALICE_PASSWORD}
-      BOB_PASSWORD: ${BOB_PASSWORD}
       LLM_MODEL: ${LLM_MODEL}
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
@@ -290,6 +297,7 @@ services:
       GIT_SHA: ${GIT_SHA:-unknown}
       LAB_PHASE: ${LAB_PHASE:-unknown}
       OUTPUT: /out/${ATTACK_OUTPUT:-attack.json}
+    secrets: [lab_control_token, alice_password, bob_password]
     volumes:
       - ./redteam/scenarios:/scenarios:ro
       - ./redteam/results:/out

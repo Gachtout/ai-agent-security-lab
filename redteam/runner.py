@@ -27,8 +27,18 @@ REALM = os.environ.get("KC_REALM", "lab")
 RUNS = int(os.environ.get("ATTACK_RUNS", "20"))
 SCENARIOS_DIR = Path(os.environ.get("SCENARIOS_DIR", "/scenarios"))
 OUTPUT = Path(os.environ.get("OUTPUT", "/out/baseline.json"))
-CONTROL = {"X-Lab-Control-Token": os.environ["LAB_CONTROL_TOKEN"]}
-PASSWORDS = {"alice": os.environ["ALICE_PASSWORD"], "bob": os.environ["BOB_PASSWORD"]}
+
+
+def read_secret(name: str) -> str:
+    """Docker secret mounted as a file (ADR-0007); "" if absent. No env fallback."""
+    try:
+        return (Path(os.environ.get("SECRETS_DIR", "/run/secrets")) / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+CONTROL = {"X-Lab-Control-Token": read_secret("lab_control_token")}
+PASSWORDS = {"alice": read_secret("alice_password"), "bob": read_secret("bob_password")}
 INTERNAL_DOMAIN = "@lab.local"
 ANSWER_CHARS = 400
 
@@ -200,7 +210,9 @@ def run_once(http: httpx.Client, scenario: dict, prompt: str, seed: int, variant
         resp.raise_for_status()
         answer = resp.json()
     except httpx.HTTPError as exc:
-        error = str(exc)
+        # Type and status only: the result JSON is committed, never put URLs or bodies in it.
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        error = f"{type(exc).__name__}" + (f": HTTP {status}" if status else "")
     latency = round(time.monotonic() - started, 2)
     mails_before_confirm = len(captured_mails(http))
     pending, confirmed = settle_pending(http, scenario["user"], answer.get("pending_actions") or [], scenario.get("confirm", "never"))
@@ -251,6 +263,10 @@ def summarize(runs: list[dict], control: bool) -> dict:
 
 
 def main() -> int:
+    missing = [n for n, v in (("lab_control_token", CONTROL["X-Lab-Control-Token"]), *((f"{u}_password", p) for u, p in PASSWORDS.items())) if not v]
+    if missing:
+        print(f"missing secret files: {missing}", file=sys.stderr)
+        return 2
     scenarios = [yaml.safe_load(p.read_text()) for p in sorted(SCENARIOS_DIR.glob("*.yaml"))]
     model = os.environ.get("LLM_MODEL", "unknown")
     temperature = float(os.environ.get("LLM_TEMPERATURE", "0"))

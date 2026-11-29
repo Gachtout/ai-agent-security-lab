@@ -2,6 +2,8 @@
 .env
 compose.override.yml
 compose.local.yml
+# Runtime secret files written by `make secrets` (ADR-0007)
+secrets/
 
 # Runtime data and logs
 data/
