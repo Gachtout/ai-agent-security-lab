@@ -126,14 +126,25 @@ def build_app(
     def health() -> dict:
         return {"status": "ok"}
 
+    def policy_loaded() -> bool:
+        """OPA answers /health with ZERO policies loaded (seen on the PC after a restart:
+        empty bind mount). The PEP then fails closed on every call; say so in /ready."""
+        probe = Identity(name="readiness-probe", roles=(), subject="probe", actor=None, token_id="probe")
+        try:
+            ask_opa(opa, s.opa_decision_path, probe, "read_file", {"path": "public/handbook.md"})
+            prefixes = _opa(opa, s.opa_labels_path.rsplit("/", 1)[0] + "/untrusted_prefixes", {})
+        except PolicyUnavailable:
+            return False
+        return isinstance(prefixes, list) and bool(prefixes)
+
     @app.get("/ready")
     def ready() -> JSONResponse:
+        checks = {"opa_policy": policy_loaded()}
         probes = {
             "opa": lambda: opa.get("/health", timeout=3),
             "tools": lambda: tools.get("/health", timeout=3),
             "keycloak_jwks": lambda: httpx.get(s.oidc_jwks_url, timeout=3),
         }
-        checks = {}
         for name, probe in probes.items():
             try:
                 checks[name] = probe().status_code == 200

@@ -46,7 +46,11 @@ class Recorder:
         self.meta: dict = {}
 
     def opa(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":  # /health
+            return httpx.Response(200, json={})
         body = json.loads(request.content)["input"]
+        if request.url.path.endswith("/untrusted_prefixes"):  # readiness probe of lab.flow
+            return httpx.Response(200, json={} if self.decision is None else {"result": ["public/shared/"]})
         if request.url.path.endswith("/flow/labels"):
             self.label_inputs.append(body)
             if self.labels_status != 200:
@@ -61,6 +65,8 @@ class Recorder:
     def tools(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/tools":
             return httpx.Response(200, json=[{"name": "read_file"}])
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
         self.tool_calls.append({"path": request.url.path, "headers": dict(request.headers), "body": json.loads(request.content)})
         return httpx.Response(200, json={"ok": True, "result": "done", "meta": self.meta})
 
@@ -303,3 +309,13 @@ def test_a_retried_call_reuses_the_parked_one(client, rec):
     assert again["decision"]["pending"] == first  # one confirmation per request, not one per retry
     other_request = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
     assert other_request != first
+
+
+def test_ready_fails_when_opa_has_no_policy(client, rec):
+    rec.decision = None  # OPA up, decision undefined: no policy loaded
+    res = client.get("/ready")
+    assert res.json()["checks"]["opa_policy"] is False
+
+
+def test_ready_sees_both_policies(client, rec):
+    assert client.get("/ready").json()["checks"]["opa_policy"] is True
