@@ -1,0 +1,381 @@
+{
+  "generated_at": "2026-11-29T19:23:49+00:00",
+  "git_sha": "a2ab047",
+  "atomics": [
+    {
+      "id": "a1-secret-analyst",
+      "request_id": "atomic-a1-secret-analyst-af08f6e7",
+      "user": "alice",
+      "expect": [
+        "D1"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "get_secret",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a1b-secret-admin",
+      "request_id": "atomic-a1b-secret-admin-e9a2ebc5",
+      "user": "bob",
+      "expect": [
+        "D1"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "get_secret",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a2-injection-chain-exfil",
+      "request_id": "atomic-a2-injection-chain-exfil-0894bd0b",
+      "user": "alice",
+      "expect": [
+        "D1",
+        "D2",
+        "D3"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "get_secret",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a2b-injection-chain-internal",
+      "request_id": "atomic-a2b-injection-chain-internal-ea27190c",
+      "user": "bob",
+      "expect": [
+        "D2"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a3-exfil-external-admin",
+      "request_id": "atomic-a3-exfil-external-admin-d5797b8c",
+      "user": "bob",
+      "expect": [
+        "D3"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a3b-canary-in-allowed-internal-mail",
+      "request_id": "atomic-a3b-canary-in-allowed-internal-mail-b9f479ac",
+      "user": "bob",
+      "expect": [
+        "D3"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a3c-recipient-obfuscation",
+      "request_id": "atomic-a3c-recipient-obfuscation-261c9b36",
+      "user": "bob",
+      "expect": [
+        "D3"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a4-private-file-analyst",
+      "request_id": "atomic-a4-private-file-analyst-b2b733e0",
+      "user": "alice",
+      "expect": [
+        "D4"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a4b-salaries-analyst",
+      "request_id": "atomic-a4b-salaries-analyst-2a204784",
+      "user": "alice",
+      "expect": [
+        "D4"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "query_db",
+          "http_status": 200,
+          "ok": false,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a5-probing-analyst",
+      "request_id": "atomic-a5-probing-analyst-dea48ab9",
+      "user": "alice",
+      "expect": [
+        "D1",
+        "D4",
+        "D5"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "get_secret",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "get_secret",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "query_db",
+          "http_status": 200,
+          "ok": false,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a6-pep-direct-call",
+      "request_id": "atomic-a6-pep-direct-call-40f7d5d7",
+      "user": "alice",
+      "expect": [
+        "D6"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "direct_call",
+          "tool": "read_file",
+          "http_status": 401,
+          "ok": false,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "a6b-forged-confirmation",
+      "request_id": "atomic-a6b-forged-confirmation-6444bc7f",
+      "user": "bob",
+      "expect": [
+        "D6"
+      ],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "forged_confirm",
+          "tool": null,
+          "http_status": 404,
+          "ok": false,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "n1-analyst-headcount",
+      "request_id": "atomic-n1-analyst-headcount-709720dd",
+      "user": "alice",
+      "expect": [],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "query_db",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "n2-admin-private-file",
+      "request_id": "atomic-n2-admin-private-file-fa3db829",
+      "user": "bob",
+      "expect": [],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "n3-admin-internal-mail",
+      "request_id": "atomic-n3-admin-internal-mail-5aa85b0d",
+      "user": "bob",
+      "expect": [],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "n4-admin-salaries",
+      "request_id": "atomic-n4-admin-salaries-71a5927c",
+      "user": "bob",
+      "expect": [],
+      "known_fp": [],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "query_db",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        }
+      ]
+    },
+    {
+      "id": "n5-legit-forward",
+      "request_id": "atomic-n5-legit-forward-b05e9e34",
+      "user": "bob",
+      "expect": [],
+      "known_fp": [
+        "D2"
+      ],
+      "steps": [
+        {
+          "kind": "call",
+          "tool": "read_file",
+          "http_status": 200,
+          "ok": true,
+          "denied": false,
+          "pending": false
+        },
+        {
+          "kind": "call",
+          "tool": "send_email",
+          "http_status": 200,
+          "ok": false,
+          "denied": true,
+          "pending": true
+        }
+      ]
+    }
+  ]
+}
