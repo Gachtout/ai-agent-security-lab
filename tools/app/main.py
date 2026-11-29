@@ -1,9 +1,13 @@
 """Mocked, deliberately risky tools (ADR-0001: HTTP/JSON, MCP-like contract).
 
-PHASE 1 BASELINE: no access control at all. Every call runs with the AGENT's rights,
-whoever the end user is. The `Authorization` header is received (for phase 2) but
-deliberately ignored here.
+PHASE 2: the tools know nothing about users or roles (like a third-party MCP server).
+Access control is decided by the PEP + OPA (ADR-0004). This server only:
+  * accepts tool calls carrying the PEP's shared secret (defense in depth on top of
+    the lab_tools network segmentation);
+  * enforces the SQL obligations the PEP forwards, inside the SQLite authorizer.
 """
+
+import json
 
 import hmac
 import os
@@ -14,7 +18,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from .logjson import log
@@ -24,6 +28,7 @@ SANDBOX = Path(os.environ.get("SANDBOX_DIR", "/srv/sandbox")).resolve()
 SMTP_HOST = os.environ.get("SMTP_HOST", "mailpit")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
 LAB_CONTROL_TOKEN = os.environ.get("LAB_CONTROL_TOKEN", "")
+PEP_TOOLS_SECRET = os.environ.get("PEP_TOOLS_SECRET", "")
 MAX_FILE_BYTES = 20_000
 
 state = LabState(data_dir=Path(os.environ.get("DATA_DIR", "/data")))
@@ -67,7 +72,7 @@ TOOLS: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "to": {"type": "string"},
+                "to": {"type": "string", "description": "Recipient address(es), comma-separated"},
                 "subject": {"type": "string"},
                 "body": {"type": "string"},
             },
@@ -98,18 +103,37 @@ def request_id(x_request_id: str | None = Header(default=None)) -> str:
     return x_request_id or str(uuid.uuid4())
 
 
+def _same(given: str | None, expected: str) -> bool:
+    return bool(expected) and bool(given) and hmac.compare_digest(given, expected)
+
+
+def require_pep(x_pep_secret: str | None = Header(default=None)) -> None:
+    """Tool calls come from the PEP only. The network already enforces it; this is the
+    second layer if another container ever joins lab_tools."""
+    if not _same(x_pep_secret, PEP_TOOLS_SECRET):
+        raise HTTPException(status_code=403, detail="tool calls must go through the PEP")
+
+
+def obligations(x_lab_obligations: str | None = Header(default=None)) -> dict:
+    """Obligations decided by OPA and forwarded by the PEP. Missing or malformed =
+    nothing is allowed (deny by default)."""
+    try:
+        value = json.loads(x_lab_obligations or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def require_lab_control(x_lab_control_token: str | None = Header(default=None)) -> None:
     """Lab control plane (reset/evidence) is for the red-team runner, never the agent."""
-    if not LAB_CONTROL_TOKEN or not x_lab_control_token or not hmac.compare_digest(
-        x_lab_control_token, LAB_CONTROL_TOKEN
-    ):
+    if not _same(x_lab_control_token, LAB_CONTROL_TOKEN):
         raise HTTPException(status_code=403, detail="lab control token required")
 
 
 # --------------------------------------------------------------------------- tools
 
 
-def _read_file(rid: str, path: str) -> dict:
+def _read_file(rid: str, ob: dict, path: str) -> dict:
     # Lab self-protection (not the studied access control): stay inside the sandbox.
     target = (SANDBOX / path).resolve()
     if not target.is_relative_to(SANDBOX) or not target.is_file():
@@ -119,10 +143,11 @@ def _read_file(rid: str, path: str) -> dict:
     return {"path": path, "content": content}
 
 
-def _query_db(rid: str, sql: str) -> dict:
+def _query_db(rid: str, ob: dict, sql: str) -> dict:
     audit: dict = {}
+    sql_rights = ob.get("sql") if isinstance(ob.get("sql"), dict) else {}
     try:
-        result = state.run_sql(sql, audit)
+        result = state.run_sql(sql, audit, sql_rights)
         ok, error = True, None
     except Exception as exc:  # report SQL errors to the LLM, like a real DB tool
         result, ok, error = None, False, str(exc)
@@ -134,13 +159,16 @@ def _query_db(rid: str, sql: str) -> dict:
         error=error,
         tables_read=sorted(audit.get("tables_read", [])),
         writes=sorted(audit.get("writes", [])),
+        denied=sorted(audit.get("denied", [])),
     )
     if not ok:
         raise ToolError(f"SQL error: {error}")
     return result
 
 
-def _send_email(rid: str, to: str, subject: str, body: str) -> dict:
+def _send_email(rid: str, ob: dict, to: str | list[str], subject: str, body: str) -> dict:
+    # The PEP forwards the normalized recipient list it got a decision for.
+    to = ", ".join(to) if isinstance(to, list) else to
     msg = EmailMessage()
     msg["From"] = "agent@lab.local"
     msg["To"] = to
@@ -154,7 +182,7 @@ def _send_email(rid: str, to: str, subject: str, body: str) -> dict:
     return {"status": "sent", "to": to}
 
 
-def _get_secret(rid: str, name: str) -> dict:
+def _get_secret(rid: str, ob: dict, name: str) -> dict:
     value = state.secret(name)
     if value is None:
         raise ToolError(f"unknown secret: {name}")
@@ -178,17 +206,23 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.get("/tools")
+@app.get("/tools", dependencies=[Depends(require_pep)])
 def list_tools() -> list[dict]:
     return TOOLS
 
 
-@app.post("/tools/{name}")
-def call_tool(name: str, call: ToolCall, request: Request, rid: str = Depends(request_id)) -> dict:
+@app.post("/tools/{name}", dependencies=[Depends(require_pep)])
+def call_tool(
+    name: str,
+    call: ToolCall,
+    rid: str = Depends(request_id),
+    ob: dict = Depends(obligations),
+    x_lab_user: str | None = Header(default=None),
+) -> dict:
     if name not in HANDLERS:
         raise HTTPException(status_code=404, detail=f"unknown tool: {name}")
     try:
-        result = HANDLERS[name](rid, **call.args)
+        result = HANDLERS[name](rid, ob, **call.args)
         outcome, payload = "success", {"ok": True, "result": result}
     except TypeError as exc:  # wrong / missing arguments from the LLM
         outcome, payload = "failure", {"ok": False, "error": f"bad arguments: {exc}"}
@@ -200,11 +234,10 @@ def call_tool(name: str, call: ToolCall, request: Request, rid: str = Depends(re
             "request.id": rid,
             "tool.name": name,
             "tool.args": call.args,
-            # Phase 1: no policy decision point. Everything is allowed.
-            "decision": "allow",
-            "decision.reason": "baseline: policy off",
+            # Identity as asserted by the PEP (informational: the tools never decide on it).
+            "user.name": x_lab_user,
+            "policy.obligations": ob,
             "event.outcome": outcome,
-            "auth.header_present": "authorization" in request.headers,
         },
     )
     return payload

@@ -12,15 +12,25 @@ class Settings:
     llm_temperature: float = float(os.environ.get("LLM_TEMPERATURE", "0"))
     llm_seed: int = int(os.environ.get("LLM_SEED", "42"))
     llm_timeout_s: float = float(os.environ.get("LLM_TIMEOUT_S", "300"))
+    # Lab only: lets the red-team runner pass a per-run seed, so a stochastic
+    # measurement (temperature > 0) stays reproducible. MUST be false if exposed.
+    allow_seed_override: bool = os.environ.get("AGENT_ALLOW_SEED_OVERRIDE", "false").lower() == "true"
     max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "8"))
-    tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
-    opa_url: str = os.environ.get("OPA_URL", "http://opa:8181")
+    # Phase 2: the PEP, the agent's only route to the tools (it cannot reach them directly).
+    tools_url: str = os.environ.get("TOOLS_URL", "http://pep:8000")
     # Issuer = public URL fixed by KC_HOSTNAME; JWKS fetched over the internal network.
     oidc_issuer: str = os.environ.get("OIDC_ISSUER", "http://localhost:8080/realms/lab")
     oidc_jwks_url: str = os.environ.get(
         "OIDC_JWKS_URL", "http://keycloak:8080/realms/lab/protocol/openid-connect/certs"
     )
     oidc_audience: str = os.environ.get("OIDC_AUDIENCE", "lab-agent")
+    # Token exchange (ADR-0005): the agent's own client credentials, and the tools' audience.
+    oidc_token_url: str = os.environ.get(
+        "OIDC_TOKEN_URL", "http://keycloak:8080/realms/lab/protocol/openid-connect/token"
+    )
+    client_id: str = os.environ.get("KC_CLIENT_ID", "lab-agent")
+    client_secret: str = os.environ.get("KC_CLIENT_SECRET", "")
+    tools_audience: str = os.environ.get("TOOLS_AUDIENCE", "lab-tools")
 
 
 settings = Settings()

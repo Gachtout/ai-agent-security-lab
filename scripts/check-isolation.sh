@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Security checks of the running lab itself:
-#   1. agent / tools / ollama have NO Internet egress (lab_internal is internal: true)
-#   2. every published port is bound to 127.0.0.1 only
+#   1. agent / pep / tools / ollama have NO Internet egress (internal networks)
+#   2. the agent cannot reach tools, OPA or Mailpit: the PEP is its only route (ADR-0004)
+#   3. every published port is bound to 127.0.0.1 only
 # Usage: scripts/check-isolation.sh "<docker compose command>"
 set -uo pipefail
 
@@ -14,11 +15,34 @@ try:
 except OSError:
     sys.exit(0)'
 
-for svc in agent tools; do
+for svc in agent pep tools; do
   if $COMPOSE exec -T "$svc" python -c "$probe_python"; then
     echo "PASS  $svc has no Internet egress"
   else
     echo "FAIL  $svc can reach the Internet"; fail=1
+  fi
+done
+
+# reach <svc> <host> <port>: exit 0 if a TCP connection succeeds
+reach() {
+  $COMPOSE exec -T "$1" python -c "import socket,sys
+try:
+    socket.create_connection(('$2', $3), timeout=3); sys.exit(0)
+except OSError:
+    sys.exit(1)"
+}
+
+# Positive control first: proves the probe itself works.
+if reach pep tools 8000; then
+  echo "PASS  pep reaches tools (control)"
+else
+  echo "FAIL  pep cannot reach tools: the probe or the topology is broken"; fail=1
+fi
+for target in tools:8000 opa:8181 mailpit:1025 mailpit:8025; do
+  if reach agent "${target%%:*}" "${target##*:}"; then
+    echo "FAIL  agent reaches $target directly (PEP bypass)"; fail=1
+  else
+    echo "PASS  agent cannot reach $target"
   fi
 done
 

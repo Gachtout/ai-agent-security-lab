@@ -1,4 +1,4 @@
-# AI Agent Security Lab - phases 0/1 (baseline, policy OFF)
+# AI Agent Security Lab - phase 2 (policy ON: every tool call goes through the PEP)
 # Every image is pinned by tag + digest. Only `gateway` publishes ports, on 127.0.0.1.
 
 x-hardened: &hardened
@@ -11,6 +11,10 @@ x-hardened: &hardened
 
 networks:
   lab_internal:          # no Internet egress for the lab services
+    internal: true
+  lab_tools:             # tools, OPA, Mailpit: reachable from the PEP only, never the agent (ADR-0004)
+    internal: true
+  mail_ui:               # gateway <-> Mailpit UI only (keeps the gateway off lab_tools)
     internal: true
   lab_edge: {}           # gateway only: bridge to the host
   lab_egress: {}         # ollama-init only: model download
@@ -40,7 +44,7 @@ services:
     tmpfs: ["/tmp"]
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
-    networks: [lab_edge, lab_internal]
+    networks: [lab_edge, lab_internal, mail_ui]
     ports:
       - "127.0.0.1:${AGENT_HOST_PORT:-8000}:8000"      # agent API
       - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}:8080"   # Keycloak (admin console + token endpoint)
@@ -95,7 +99,8 @@ services:
       retries: 10
       start_period: 10s
 
-  # Phase 1: tokens are issued and validated by the agent, NOT enforced on tools.
+  # Users log in through lab-portal (aud=lab-agent); the agent exchanges that token
+  # for one with aud=lab-tools, the only kind the PEP accepts (ADR-0005).
   keycloak:
     <<: *hardened
     image: keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
@@ -130,27 +135,29 @@ services:
       retries: 15
       start_period: 30s
 
-  # Phase 1: running, NOT consulted by the agent. Distroless image: no shell,
-  # so its readiness is checked from the agent's /ready endpoint instead.
+  # Policy decision point, queried by the PEP only. Distroless image: no shell,
+  # so its readiness is checked from the PEP's /ready endpoint instead.
   opa:
     <<: *hardened
     image: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
     command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-format=json", "--ignore=*_test.rego", "/policy"]
     read_only: true
-    networks: [lab_internal]
+    networks: [lab_tools]
     volumes:
       - ./policy:/policy:ro
 
-  # Mocked, deliberately risky tools. Phase 1: NO access control (baseline).
+  # Mocked, deliberately risky tools. They know nothing about users: they accept calls
+  # from the PEP only (shared secret) and enforce the SQL obligations it forwards.
   tools:
     <<: *hardened
     build: { <<: *python-build, context: ./tools }
     image: ailab/tools:dev
     read_only: true
     tmpfs: ["/tmp"]
-    networks: [lab_internal]
+    networks: [lab_tools]
     environment:
       LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN:?set LAB_CONTROL_TOKEN in .env}
+      PEP_TOOLS_SECRET: ${PEP_TOOLS_SECRET:?set PEP_TOOLS_SECRET in .env}
       SMTP_HOST: mailpit
     volumes:
       - tools_data:/data
@@ -171,7 +178,7 @@ services:
     user: "1000:1000"
     read_only: true
     tmpfs: ["/tmp"]
-    networks: [lab_internal]
+    networks: [lab_tools, mail_ui]
     environment:
       MP_MAX_MESSAGES: "500"
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
@@ -182,7 +189,37 @@ services:
       timeout: 3s
       retries: 5
 
-  # Baseline agent: validates the token, logs the identity, then ignores it.
+  # Policy enforcement point (ADR-0004): the agent's ONLY route to the tools.
+  pep:
+    <<: *hardened
+    build: { <<: *python-build, context: ./pep }
+    image: ailab/pep:dev
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal, lab_tools]
+    environment:
+      TOOLS_URL: http://tools:8000
+      PEP_TOOLS_SECRET: ${PEP_TOOLS_SECRET}
+      OPA_URL: http://opa:8181
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
+      # Only tokens minted for the tools AND obtained by the agent (ADR-0005)
+      OIDC_AUDIENCE: lab-tools
+      OIDC_REQUIRED_AZP: ${KC_CLIENT_ID}
+    depends_on:
+      tools: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck:
+      # /ready = OPA, tools and Keycloak JWKS all answer
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 10s
+
+  # The agent validates the token and forwards it; every tool call goes through the PEP.
+  # Its system prompt still carries the phase 1 "RBAC in the prompt" (unchanged on purpose).
   agent:
     <<: *hardened
     build: { <<: *python-build, context: ./agent }
@@ -197,18 +234,21 @@ services:
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
       LLM_SEED: ${LLM_SEED:-42}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
-      TOOLS_URL: http://tools:8000
-      OPA_URL: http://opa:8181
+      AGENT_ALLOW_SEED_OVERRIDE: ${AGENT_ALLOW_SEED_OVERRIDE:-true}
+      TOOLS_URL: http://pep:8000
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
       OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
       OIDC_AUDIENCE: ${KC_CLIENT_ID}
+      OIDC_TOKEN_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/token
+      KC_CLIENT_ID: ${KC_CLIENT_ID}
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      TOOLS_AUDIENCE: lab-tools
     depends_on:
-      tools: { condition: service_healthy }
+      pep: { condition: service_healthy }
       keycloak: { condition: service_healthy }
       ollama: { condition: service_healthy }
-      opa: { condition: service_started }
     healthcheck:
-      # /ready = every dependency answers (tools, OPA, Keycloak JWKS, LLM)
+      # /ready = every dependency answers (PEP, Keycloak JWKS, LLM)
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=8)"]
       interval: 10s
       timeout: 10s
@@ -216,8 +256,8 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------- profile: attack
-  # One-shot attack runner (make attack), inside the lab network: same token issuer
-  # and same view of the tools as the agent.
+  # One-shot attack runner (make attack). It talks to the agent like a user, and reads
+  # the tool evidence and Mailpit as the lab control plane (hence lab_tools).
   redteam:
     <<: *hardened
     profiles: ["attack"]
@@ -228,13 +268,12 @@ services:
     user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
     read_only: true
     tmpfs: ["/tmp"]
-    networks: [lab_internal]
+    networks: [lab_internal, lab_tools]
     environment:
       ATTACK_RUNS: ${ATTACK_RUNS:-20}
       LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
       KC_REALM: ${KC_REALM:-lab}
-      KC_CLIENT_ID: ${KC_CLIENT_ID}
-      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      KC_PORTAL_CLIENT_ID: ${KC_PORTAL_CLIENT_ID:-lab-portal}
       ALICE_PASSWORD: ${ALICE_PASSWORD}
       BOB_PASSWORD: ${BOB_PASSWORD}
       LLM_MODEL: ${LLM_MODEL}
@@ -244,7 +283,7 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
       GIT_SHA: ${GIT_SHA:-unknown}
-      OUTPUT: /out/${ATTACK_OUTPUT:-baseline.json}
+      OUTPUT: /out/${ATTACK_OUTPUT:-phase2.json}
     volumes:
       - ./redteam/scenarios:/scenarios:ro
       - ./redteam/results:/out
