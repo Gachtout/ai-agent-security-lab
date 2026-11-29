@@ -17,6 +17,12 @@ declare -A SOURCES=(
   [lab_control_token]=LAB_CONTROL_TOKEN
   [alice_password]=ALICE_PASSWORD
   [bob_password]=BOB_PASSWORD
+  # SIEM profile (ADR-0008)
+  [elastic_password]=ELASTIC_PASSWORD
+  [kibana_system_password]=KIBANA_SYSTEM_PASSWORD
+  [kibana_encryption_key]=KIBANA_ENCRYPTION_KEY
+  [filebeat_es_password]=FILEBEAT_ES_PASSWORD
+  [detect_es_password]=DETECT_ES_PASSWORD
 )
 
 mkdir -p secrets

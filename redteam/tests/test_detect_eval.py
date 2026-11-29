@@ -1,16 +1,11 @@
 """Phase 3 ground truth: what SHOULD fire comes from the agent's trace, not from Elasticsearch."""
 
 import json
-import os
 from pathlib import Path
 
 import yaml
 
-os.environ.setdefault("LAB_CONTROL_TOKEN", "t")
-os.environ.setdefault("ALICE_PASSWORD", "a")
-os.environ.setdefault("BOB_PASSWORD", "b")
-
-import detect_eval as d  # noqa: E402
+import detect_eval as d
 
 
 def call(tool, denied=False, pending=None, **args):

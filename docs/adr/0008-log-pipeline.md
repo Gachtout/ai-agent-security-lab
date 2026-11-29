@@ -32,6 +32,9 @@ La phase 3 doit **voir** les attaques que la phase 2 bloque : chaque tentative, 
    - `event.action` sur chaque événement utile aux règles (`policy_decision`, `authentication_failure`, `confirmation_refused`, `tool_execution`, `tool_call`...) ;
    - `agent.*` devient `chat.*` : en ECS, `agent.*` décrit le collecteur (Filebeat).
 
+6. **Secrets du profil SIEM en fichiers** (convention de l'ADR-0007) : `elastic_password`, `kibana_system_password`, `filebeat_es_password`, `detect_es_password` dans `secrets/`, montés dans `/run/secrets`. Elasticsearch lit `ELASTIC_PASSWORD_FILE` ; Filebeat ne sait lire que des variables d'environnement, donc un wrapper lit le fichier au démarrage (le mot de passe n'apparaît pas dans `docker inspect`, seulement dans l'environnement du processus filebeat). **Kibana est la deuxième exemption nommée** de `check-isolation.sh` : `ELASTICSEARCH_PASSWORD` et la clé `XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY` n'ont pas de variante fichier.
+7. **Tests atomiques et évaluateur** : le service `atomics` rejoue des appels scriptés via le PEP (sans LLM) avec le secret client de l'agent, le même que l'agent et rien de plus ; le service `detect` lit Elasticsearch avec un utilisateur en lecture seule (`ailab_reader`) et n'est que sur `lab_siem`.
+
 ## Conséquences
 
 - Les règles de détection s'appuient sur des champs posés par le PEP et les outils, jamais sur le texte du LLM ou le contenu des documents, que l'attaquant contrôle.

@@ -45,6 +45,11 @@ secrets:
   lab_control_token: { file: ./secrets/lab_control_token }
   alice_password: { file: ./secrets/alice_password }
   bob_password: { file: ./secrets/bob_password }
+  # SIEM profile (ADR-0008)
+  elastic_password: { file: ./secrets/elastic_password }
+  kibana_system_password: { file: ./secrets/kibana_system_password }
+  filebeat_es_password: { file: ./secrets/filebeat_es_password }
+  detect_es_password: { file: ./secrets/detect_es_password }
 
 x-python-build: &python-build
   target: runtime
@@ -333,13 +338,10 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_internal, lab_tools]
     command: ["python", "atomics.py"]
+    secrets: [lab_control_token, kc_client_secret, alice_password, bob_password]
     environment:
-      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
       KC_REALM: ${KC_REALM:-lab}
       KC_CLIENT_ID: ${KC_CLIENT_ID}
-      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
-      ALICE_PASSWORD: ${ALICE_PASSWORD}
-      BOB_PASSWORD: ${BOB_PASSWORD}
       GIT_SHA: ${GIT_SHA:-unknown}
       OUTPUT: /out/atomics.json
     volumes:
@@ -361,16 +363,12 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_siem]
     entrypoint: ["python", "detect_eval.py"]
+    # detect_es_password: read-only user; elastic_password: rule import only (Kibana
+    # detection engine privileges).
+    secrets: [detect_es_password, elastic_password]
     environment:
-      # runner.py (imported for its helpers) expects these; the evaluator never uses them.
-      LAB_CONTROL_TOKEN: unused
-      ALICE_PASSWORD: unused
-      BOB_PASSWORD: unused
       ES_URL: http://elasticsearch:9200
       KIBANA_URL: http://kibana:5601
-      DETECT_ES_PASSWORD: ${DETECT_ES_PASSWORD}
-      # Rule import only (Kibana detection engine privileges)
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
     volumes:
       - ./detections/rules:/rules:ro
       - ./redteam/results:/out
@@ -387,15 +385,18 @@ services:
     environment:
       discovery.type: single-node
       ES_JAVA_OPTS: -Xms1g -Xmx1g
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
       xpack.security.enabled: "true"
       xpack.security.http.ssl.enabled: "false"   # isolated network, never published
       xpack.license.self_generated.type: basic
     mem_limit: 2g
+    secrets: [elastic_password]
+    # ELASTIC_PASSWORD_FILE wants a 0600 file, which the uid-10001 services could not read
+    # (make-secrets.sh writes 0644). Same wrapper as Filebeat: read the file at start.
+    entrypoint: ["bash", "-c", "ELASTIC_PASSWORD=$$(cat /run/secrets/elastic_password) exec /bin/tini -- /usr/local/bin/docker-entrypoint.sh eswrapper"]
     volumes:
       - es_data:/usr/share/elasticsearch/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsu \"elastic:$${ELASTIC_PASSWORD}\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsu \"elastic:$$(cat /run/secrets/elastic_password)\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
       interval: 10s
       timeout: 10s
       retries: 30
@@ -409,11 +410,7 @@ services:
     restart: "no"
     security_opt: ["no-new-privileges:true"]
     networks: [lab_siem]
-    environment:
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
-      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
-      FILEBEAT_ES_PASSWORD: ${FILEBEAT_ES_PASSWORD:?set FILEBEAT_ES_PASSWORD in .env}
-      DETECT_ES_PASSWORD: ${DETECT_ES_PASSWORD:?set DETECT_ES_PASSWORD in .env}
+    secrets: [elastic_password, kibana_system_password, filebeat_es_password, detect_es_password]
     volumes:
       - ./detections/elastic:/setup:ro
     entrypoint: ["bash", "/setup/setup.sh"]
@@ -430,11 +427,13 @@ services:
     read_only: true
     tmpfs: ["/tmp", "/usr/share/filebeat/logs"]
     networks: [lab_siem]
-    command: ["filebeat", "-e", "--strict.perms=false", "-c", "/etc/filebeat/filebeat.yml"]
+    # Filebeat only expands env vars in its config: the wrapper reads the secret FILE at
+    # start, so the password never appears in the container definition (docker inspect).
+    entrypoint: ["bash", "-c", "FILEBEAT_ES_PASSWORD=$$(cat /run/secrets/filebeat_es_password) exec filebeat -e --strict.perms=false -c /etc/filebeat/filebeat.yml"]
+    secrets: [filebeat_es_password]
     environment:
       ES_HOSTS: ${ES_HOSTS:-http://elasticsearch:9200}
       FILEBEAT_ES_USER: filebeat_ailab
-      FILEBEAT_ES_PASSWORD: ${FILEBEAT_ES_PASSWORD}
     volumes:
       - ./detections/elastic/filebeat.yml:/etc/filebeat/filebeat.yml:ro
       - filebeat_data:/usr/share/filebeat/data
@@ -456,6 +455,8 @@ services:
     networks: [lab_siem, siem_edge]
     ports:
       - "127.0.0.1:${KIBANA_HOST_PORT:-5601}:5601"
+    # Kibana reads these settings from env only (no *_FILE support): the second named
+    # exemption of check-isolation.sh, like Keycloak's realm import. Lab-only values.
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
       ELASTICSEARCH_USERNAME: kibana_system

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from runner import INTERNAL_DOMAIN, wilson
+from runner import INTERNAL_DOMAIN, read_secret, wilson
 
 ES = os.environ.get("ES_URL", "http://elasticsearch:9200")
 KIBANA = os.environ.get("KIBANA_URL", "http://kibana:5601")
@@ -96,7 +96,7 @@ def expected_rules(run: dict) -> set[str]:
 
 
 def es_client() -> httpx.Client:
-    return httpx.Client(base_url=ES, auth=("ailab_reader", os.environ["DETECT_ES_PASSWORD"]), timeout=60)
+    return httpx.Client(base_url=ES, auth=("ailab_reader", read_secret("detect_es_password")), timeout=60)
 
 
 def wait_for_ingest(es: httpx.Client, request_ids: list[str]) -> int:
@@ -214,7 +214,7 @@ def load() -> int:
     """Import every rule into Kibana's detection engine (overwrite = idempotent)."""
     ndjson = "".join(json.dumps(r) + "\n" for r in load_rules().values())
     resp = httpx.post(f"{KIBANA}/api/detection_engine/rules/_import", params={"overwrite": "true"},
-                      auth=("elastic", os.environ["ELASTIC_PASSWORD"]), headers={"kbn-xsrf": "ailab"},
+                      auth=("elastic", read_secret("elastic_password")), headers={"kbn-xsrf": "ailab"},
                       # The first call installs the bundled prebuilt-rules package: can take minutes.
                       files={"file": ("rules.ndjson", ndjson, "application/ndjson")}, timeout=600)
     print(resp.status_code, resp.text[:2000])

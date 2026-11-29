@@ -6,6 +6,11 @@
 set -euo pipefail
 ES=${ES_URL:-http://elasticsearch:9200}
 DIR=$(dirname "$0")
+secret() { cat "/run/secrets/$1"; }  # Compose secrets (ADR-0007), never env vars
+ELASTIC_PASSWORD=$(secret elastic_password)
+KIBANA_SYSTEM_PASSWORD=$(secret kibana_system_password)
+FILEBEAT_ES_PASSWORD=$(secret filebeat_es_password)
+DETECT_ES_PASSWORD=$(secret detect_es_password)
 
 es() { # es METHOD PATH [JSON-FILE|-]
   curl -fsS -u "elastic:${ELASTIC_PASSWORD}" -H 'Content-Type: application/json' -X "$1" "$ES$2" ${3:+--data-binary "@$3"}

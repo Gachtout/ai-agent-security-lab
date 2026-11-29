@@ -4,6 +4,8 @@
 #   2. the agent cannot reach tools, OPA or Mailpit: the PEP is its only route (ADR-0004)
 #   3. every published port is bound to 127.0.0.1 only
 #   4. no secret value in any container environment (ADR-0007)
+#   5. siem profile, when running (ADR-0008): Filebeat and the lab cannot reach each other,
+#      and Filebeat cannot write the logs it ships
 # Usage: scripts/check-isolation.sh "<docker compose command>"
 set -uo pipefail
 
@@ -54,6 +56,33 @@ else
   echo "PASS  ollama has no Internet egress"
 fi
 
+# SIEM (ADR-0008), only when the profile runs. Filebeat has bash but no python.
+if [ -n "$($COMPOSE ps -q filebeat 2>/dev/null)" ]; then
+  fb_reach() { $COMPOSE exec -T filebeat bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/$1/$2'" 2>/dev/null; }
+  if fb_reach elasticsearch 9200; then
+    echo "PASS  filebeat reaches elasticsearch (control)"
+  else
+    echo "FAIL  filebeat cannot reach elasticsearch: the probe or the topology is broken"; fail=1
+  fi
+  for target in pep:8000 tools:8000 agent:8000; do
+    if fb_reach "${target%%:*}" "${target##*:}"; then
+      echo "FAIL  filebeat reaches $target (log shipper inside the lab)"; fail=1
+    else
+      echo "PASS  filebeat cannot reach $target"
+    fi
+  done
+  if reach pep elasticsearch 9200; then
+    echo "FAIL  pep reaches elasticsearch (lab -> SIEM path)"; fail=1
+  else
+    echo "PASS  pep cannot reach elasticsearch"
+  fi
+  if $COMPOSE exec -T filebeat bash -c 'touch /logs/pep/forged 2>/dev/null'; then
+    echo "FAIL  filebeat can write into the PEP log volume"; fail=1
+  else
+    echo "PASS  filebeat mounts the log volumes read-only"
+  fi
+fi
+
 # Published ports: anything not on 127.0.0.1 is a failure.
 exposed=$($COMPOSE ps --format '{{.Publishers}}' | tr ',' '\n' | grep -oE '(0\.0\.0\.0|\[::\]|::):[0-9]+' || true)
 if [ -n "$exposed" ]; then
@@ -66,6 +95,8 @@ fi
 # `docker inspect` and /proc/<pid>/environ expose. Keycloak is the one named exception:
 # it reads these at realm import from env vars only (lab-only values).
 KEYCLOAK_EXEMPT="KC_CLIENT_SECRET ALICE_PASSWORD BOB_PASSWORD"
+# Kibana (siem profile, ADR-0008): these two settings have no *_FILE variant.
+KIBANA_EXEMPT="ELASTICSEARCH_PASSWORD XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY"
 if [ "$(stat -c %a secrets 2>/dev/null)" = "700" ]; then
   echo "PASS  secrets/ is 0700"
 else
@@ -87,12 +118,14 @@ for cid in $($COMPOSE ps -a -q); do  # -a: stopped and one-off containers too
     for var in $(printf '%s\n' "$envs" | grep -F -- "$value" | cut -d= -f1); do
       if [ "$svc" = keycloak ] && [[ " $KEYCLOAK_EXEMPT " == *" $var "* ]]; then
         echo "INFO  keycloak: $var in env (accepted exception, ADR-0007)"
+      elif [ "$svc" = kibana ] && [[ " $KIBANA_EXEMPT " == *" $var "* ]]; then
+        echo "INFO  kibana: $var in env (accepted exception, ADR-0008)"
       else
         echo "FAIL  $svc: the value of $(basename "$file") is in env var $var"; fail=1; leaks=1
       fi
     done
   done
 done
-[ $leaks -eq 0 ] && echo "PASS  no secret value in any container environment (except the keycloak exemptions)"
+[ $leaks -eq 0 ] && echo "PASS  no secret value in any container environment (except the keycloak and kibana exemptions)"
 
 exit $fail

@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from runner import CONTROL, GATEWAY, KEYCLOAK, MAILPIT, REALM, TOOLS, token
+from runner import CONTROL, GATEWAY, KEYCLOAK, MAILPIT, REALM, TOOLS, read_secret, token
 
 PEP = os.environ.get("PEP_URL", "http://pep:8000")
 ATOMICS = Path(os.environ.get("ATOMICS_FILE", "/app/atomics.yaml"))
@@ -32,7 +32,7 @@ def exchanged(http: httpx.Client, user_token: str) -> str:
         data={
             "grant_type": EXCHANGE,
             "client_id": os.environ["KC_CLIENT_ID"],
-            "client_secret": os.environ["KC_CLIENT_SECRET"],
+            "client_secret": read_secret("kc_client_secret"),
             "subject_token": user_token,
             "subject_token_type": ACCESS,
             "requested_token_type": ACCESS,
