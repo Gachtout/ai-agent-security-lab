@@ -55,6 +55,13 @@ def test_invalid_tokens_are_rejected(auth, bad):
         auth.verify(bad())
 
 
+def test_small_clock_skew_is_tolerated_but_a_future_token_is_not(auth):
+    # Phase 3 finding: Keycloak's clock ran ahead of ours, "not yet valid (iat)".
+    assert auth.verify(token(iat=int(time.time()) + 2))
+    with pytest.raises(AuthError):
+        auth.verify(token(iat=int(time.time()) + 60))
+
+
 # ------------------------------------------------------------------ token exchange (ADR-0005)
 
 import httpx  # noqa: E402

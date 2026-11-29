@@ -151,7 +151,7 @@ def test_invalid_arguments_are_denied_without_asking_opa(client, rec):
         {"Authorization": "Bearer garbage"},
         bearer(aud="lab-agent"),        # user token not exchanged: wrong audience
         bearer(azp="some-other-client"),  # right audience, obtained by someone else
-        bearer(exp=int(time.time()) - 5),
+        bearer(exp=int(time.time()) - 60),  # expired beyond the clock-skew leeway
         bearer(jti=None),                 # no session key: refused (ADR-0006)
         confirm_token(),                  # a confirmation token cannot drive the tools
     ],
@@ -159,6 +159,12 @@ def test_invalid_arguments_are_denied_without_asking_opa(client, rec):
 def test_bad_tokens_get_401_and_nothing_runs(client, rec, headers):
     assert call(client, "read_file", headers, path="public/handbook.md").status_code == 401
     assert rec.opa_inputs == [] and rec.tool_calls == []
+
+
+def test_small_clock_skew_is_tolerated_but_a_future_token_is_not(client, rec):
+    # Phase 3 finding: Keycloak's clock ran ahead of the PEP's, "not yet valid (iat)".
+    assert call(client, "read_file", bearer(iat=int(time.time()) + 2), path="public/handbook.md").status_code == 200
+    assert call(client, "read_file", bearer(iat=int(time.time()) + 60), path="public/handbook.md").status_code == 401
 
 
 def test_identity_comes_from_the_token_not_from_the_caller(client, rec):

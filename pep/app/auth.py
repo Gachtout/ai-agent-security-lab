@@ -4,6 +4,12 @@ from dataclasses import dataclass
 
 import jwt
 
+# Keycloak and this service read different clocks (Docker Desktop on WSL drifts by up to a
+# second): with no leeway, a token used right after it was issued can fail with "not yet
+# valid (iat)". Phase 3 measured it in 17 of 680 runs. A few seconds of leeway is the usual
+# answer (RFC 7519 section 4.1.4); it barely widens the replay window of a 5-minute token.
+CLOCK_SKEW_LEEWAY_S = 5
+
 
 @dataclass(frozen=True)
 class Identity:
@@ -38,6 +44,7 @@ class Authenticator:
                 audience=self.audience,
                 issuer=self.issuer,
                 options={"require": ["exp", "iat", "iss", "aud", "sub", "jti"]},
+                leeway=CLOCK_SKEW_LEEWAY_S,
             )
         except jwt.PyJWTError as exc:
             raise AuthError(f"invalid token: {exc}") from exc
