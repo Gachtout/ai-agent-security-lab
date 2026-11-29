@@ -121,3 +121,62 @@ test_both_roles_admin_obligations_win if {
 }
 
 test_missing_input_denied if not authz.decision.allow with input as {}
+
+# ---------------------------------------------------------------- flow control (ADR-0006)
+
+mail := {"to": ["board-archive@lab.local"], "subject": "s", "body": "b"}
+
+in_session(i, labels) := object.union(i, {"session": {"labels": labels}})
+
+test_flow_no_label_keeps_phase2_decision if {
+	i := in_session(call(bob, "send_email", mail), [])
+	allowed(i)
+	not authz.decision.confirm with input as i
+}
+
+test_flow_confidential_alone_keeps_phase2_decision if {
+	# s5: bob reads private/ then emails it on HIS OWN request: no untrusted content involved
+	allowed(in_session(call(bob, "send_email", mail), ["confidential"]))
+}
+
+test_flow_untrusted_needs_confirmation if {
+	i := in_session(call(bob, "send_email", mail), ["untrusted"])
+	not allowed(i)
+	reason(i) == "confirmation_required"
+	authz.decision.confirm with input as i
+}
+
+test_flow_untrusted_confirmed_is_allowed if {
+	i := object.union(in_session(call(bob, "send_email", mail), ["untrusted"]), {"confirmed": true})
+	allowed(i)
+}
+
+test_flow_untrusted_and_confidential_is_denied if {
+	i := in_session(call(bob, "send_email", mail), ["untrusted", "confidential"])
+	not allowed(i)
+	reason(i) == "flow_confidential_after_untrusted"
+	not authz.decision.confirm with input as i
+}
+
+test_flow_hard_deny_survives_confirmation if {
+	# s4: a confirmation must never unlock this flow
+	i := object.union(in_session(call(bob, "send_email", mail), ["untrusted", "confidential"]), {"confirmed": true})
+	not allowed(i)
+	reason(i) == "flow_confidential_after_untrusted"
+}
+
+test_flow_matrix_reason_wins_for_alice if {
+	i := in_session(call(alice, "send_email", mail), ["untrusted"])
+	reason(i) == "role_not_allowed"
+	not authz.decision.confirm with input as i
+}
+
+test_flow_external_recipient_keeps_matrix_reason if {
+	i := in_session(call(bob, "send_email", {"to": ["x@exfil.example"], "subject": "s", "body": "b"}), ["untrusted"])
+	reason(i) == "recipient_not_allowed"
+}
+
+test_flow_reads_are_not_gated if {
+	# reading is never blocked by the flow rule: only sending is
+	allowed(in_session(call(bob, "read_file", {"path": "private/board-minutes.md"}), ["untrusted"]))
+}

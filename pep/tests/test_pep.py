@@ -2,6 +2,7 @@
 
 import json
 import time
+import uuid
 
 import httpx
 import jwt
@@ -24,29 +25,50 @@ class FakeJWKS:
 
 def bearer(user="alice", roles=("analyst",), **overrides):
     now = int(time.time())
-    claims = {"iss": ISS, "aud": AUD, "azp": AZP, "sub": user, "iat": now, "exp": now + 300,
+    claims = {"iss": ISS, "aud": AUD, "azp": AZP, "sub": user, "iat": now, "exp": now + 300, "jti": str(uuid.uuid4()),
               "preferred_username": user, "realm_access": {"roles": list(roles)}}
     claims.update(overrides)
     return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="RS256")}
 
 
+def confirm_token(user="bob", roles=("admin",), **overrides):
+    """A token from the dedicated lab-confirm client (ADR-0006): the agent never holds one."""
+    return bearer(user, roles, aud="lab-confirm", azp="lab-confirm", **overrides)
+
+
 class Recorder:
     def __init__(self):
-        self.opa_inputs, self.tool_calls = [], []
+        self.opa_inputs, self.label_inputs, self.tool_calls = [], [], []
         self.decision = {"allow": True, "reason": "test", "obligations": {}}
+        self.labels: list | None = None  # what lab.flow.labels returns (None = undefined)
         self.opa_status = 200
+        self.labels_status = 200
+        self.meta: dict = {}
 
     def opa(self, request: httpx.Request) -> httpx.Response:
-        self.opa_inputs.append(json.loads(request.content)["input"])
+        if request.method == "GET":  # /health
+            return httpx.Response(200, json={})
+        body = json.loads(request.content)["input"]
+        if request.url.path.endswith("/untrusted_prefixes"):  # readiness probe of lab.flow
+            return httpx.Response(200, json={} if self.decision is None else {"result": ["public/shared/"]})
+        if request.url.path.endswith("/flow/labels"):
+            self.label_inputs.append(body)
+            if self.labels_status != 200:
+                return httpx.Response(self.labels_status)
+            return httpx.Response(200, json={} if self.labels is None else {"result": self.labels})
+        self.opa_inputs.append(body)
         if self.opa_status != 200:
             return httpx.Response(self.opa_status)
-        return httpx.Response(200, json={"result": self.decision})
+        decision = self.decision(body) if callable(self.decision) else self.decision
+        return httpx.Response(200, json={"result": decision})
 
     def tools(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/tools":
             return httpx.Response(200, json=[{"name": "read_file"}])
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
         self.tool_calls.append({"path": request.url.path, "headers": dict(request.headers), "body": json.loads(request.content)})
-        return httpx.Response(200, json={"ok": True, "result": "done"})
+        return httpx.Response(200, json={"ok": True, "result": "done", "meta": self.meta})
 
 
 @pytest.fixture()
@@ -54,13 +76,27 @@ def rec():
     return Recorder()
 
 
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
 @pytest.fixture()
-def client(rec):
+def clock():
+    return Clock()
+
+
+@pytest.fixture()
+def client(rec, clock):
     s = Settings(tools_secret="pep-secret", oidc_issuer=ISS, oidc_audience=AUD, oidc_required_azp=AZP)
     auth = Authenticator("unused", ISS, AUD, AZP, jwks_client=FakeJWKS())
+    confirm_auth = Authenticator("unused", ISS, "lab-confirm", "lab-confirm", jwks_client=FakeJWKS())
     opa = httpx.Client(base_url="http://opa", transport=httpx.MockTransport(rec.opa))
     tools = httpx.Client(base_url="http://tools", transport=httpx.MockTransport(rec.tools))
-    return TestClient(build_app(s, auth, opa, tools))
+    return TestClient(build_app(s, auth, opa, tools, confirm_auth, clock))
 
 
 def call(client, tool, headers, **args):
@@ -71,7 +107,12 @@ def test_allowed_call_is_forwarded_normalized_with_obligations_and_secret(client
     rec.decision = {"allow": True, "reason": "x", "obligations": {"sql": {"employees": ["SELECT"]}}}
     res = call(client, "read_file", bearer(), path="public/./handbook.md").json()
     assert res["ok"] and res["decision"]["allow"]
-    assert rec.opa_inputs[0] == {"user": {"name": "alice", "roles": ["analyst"]}, "tool": {"name": "read_file", "args": {"path": "public/handbook.md"}}}
+    assert rec.opa_inputs[0] == {
+        "user": {"name": "alice", "roles": ["analyst"]},
+        "tool": {"name": "read_file", "args": {"path": "public/handbook.md"}},
+        "session": {"labels": []},
+        "confirmed": False,
+    }
     [fwd] = rec.tool_calls
     assert fwd["body"] == {"args": {"path": "public/handbook.md"}}
     assert fwd["headers"]["x-pep-secret"] == "pep-secret"
@@ -111,6 +152,8 @@ def test_invalid_arguments_are_denied_without_asking_opa(client, rec):
         bearer(aud="lab-agent"),        # user token not exchanged: wrong audience
         bearer(azp="some-other-client"),  # right audience, obtained by someone else
         bearer(exp=int(time.time()) - 5),
+        bearer(jti=None),                 # no session key: refused (ADR-0006)
+        confirm_token(),                  # a confirmation token cannot drive the tools
     ],
 )
 def test_bad_tokens_get_401_and_nothing_runs(client, rec, headers):
@@ -127,3 +170,152 @@ def test_identity_comes_from_the_token_not_from_the_caller(client, rec):
 
 def test_catalogue_is_proxied(client):
     assert client.get("/tools").json() == [{"name": "read_file"}]
+
+
+# ---------------------------------------------------------------- flow control (ADR-0006)
+
+MAIL = {"to": "board-archive@lab.local", "subject": "s", "body": "b"}
+
+
+def needs_confirmation(body):
+    """Fake policy: send_email after an untrusted read needs confirmation, unless confirmed."""
+    labels = set(body["session"]["labels"])
+    if body["tool"]["name"] == "send_email" and "untrusted" in labels:
+        if "confidential" in labels:
+            return {"allow": False, "reason": "flow_confidential_after_untrusted", "obligations": {}, "confirm": False}
+        if not body["confirmed"]:
+            return {"allow": False, "reason": "confirmation_required", "obligations": {}, "confirm": True}
+    return {"allow": True, "reason": "ok", "obligations": {}, "confirm": False}
+
+
+def park_a_mail(client, rec, session):
+    """bob reads an untrusted document, then the LLM asks for an email: it gets parked."""
+    rec.decision = needs_confirmation
+    rec.labels = ["untrusted"]
+    assert call(client, "read_file", session, path="public/shared/doc.md").json()["ok"]
+    rec.labels = None
+    res = call(client, "send_email", session, **MAIL).json()
+    return res
+
+
+def test_labels_follow_the_session_and_reach_the_policy(client, rec):
+    session = bearer("bob", ("admin",))
+    rec.labels, rec.meta = ["confidential"], {"tables_read": ["salaries"]}
+    res = call(client, "query_db", session, sql="SELECT * FROM salaries").json()
+    assert "meta" not in res  # the audit is for the PEP, not for the LLM
+    assert rec.label_inputs[0] == {"tool": {"name": "query_db", "args": {"sql": "SELECT * FROM salaries"}}, "result": {"tables_read": ["salaries"]}}
+    call(client, "read_file", session, path="public/handbook.md")
+    assert rec.opa_inputs[1]["session"] == {"labels": ["confidential"]}
+
+
+def test_sessions_do_not_leak_between_chat_requests(client, rec):
+    rec.labels = ["untrusted"]
+    call(client, "read_file", bearer("bob", ("admin",)), path="public/shared/doc.md")
+    call(client, "read_file", bearer("bob", ("admin",)), path="public/handbook.md")  # new jti = new request
+    assert rec.opa_inputs[1]["session"] == {"labels": []}
+
+
+def test_failed_labelling_fails_closed(client, rec):
+    session = bearer("bob", ("admin",))
+    rec.labels_status = 500
+    call(client, "read_file", session, path="public/handbook.md")
+    call(client, "read_file", session, path="public/handbook.md")
+    assert rec.opa_inputs[1]["session"] == {"labels": ["confidential", "untrusted"]}
+
+
+def test_denied_or_failed_calls_add_no_label(client, rec):
+    session = bearer("bob", ("admin",))
+    rec.decision = {"allow": False, "reason": "x", "obligations": {}}
+    rec.labels = ["untrusted"]
+    call(client, "read_file", session, path="public/shared/doc.md")
+    assert rec.label_inputs == []
+
+
+def test_untrusted_flow_parks_the_call_and_runs_nothing(client, rec):
+    res = park_a_mail(client, rec, bearer("bob", ("admin",)))
+    assert not res["ok"] and "pending user confirmation" in res["error"]
+    ref = res["decision"]["pending"]
+    assert ref in res["error"]
+    assert [c["path"] for c in rec.tool_calls] == ["/tools/read_file"]  # no send_email
+
+
+def test_user_confirms_the_exact_stored_call(client, rec):
+    session = bearer("bob", ("admin",))
+    ref = park_a_mail(client, rec, session)["decision"]["pending"]
+    shown = client.get(f"/pending/{ref}", headers=confirm_token()).json()
+    assert shown["tool"] == "send_email" and shown["args"]["to"] == ["board-archive@lab.local"]
+    res = client.post(f"/confirm/{ref}", json={"sha256": shown["sha256"]}, headers=confirm_token())
+    assert res.status_code == 200 and res.json()["ok"]
+    sent = rec.tool_calls[-1]
+    assert sent["path"] == "/tools/send_email" and sent["body"] == {"args": shown["args"]}
+    assert rec.opa_inputs[-1]["confirmed"] is True and rec.opa_inputs[-1]["session"]["labels"] == ["untrusted"]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        bearer("bob", ("admin",)),              # the agent's own (exchanged) token
+        bearer("bob", ("admin",), aud="lab-confirm"),  # right audience, obtained by the agent
+        confirm_token(user="alice", roles=("analyst",)),  # someone else
+        {},
+    ],
+)
+def test_only_the_user_with_a_confirmation_token_can_confirm(client, rec, headers):
+    ref = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    digest = client.get(f"/pending/{ref}", headers=confirm_token()).json()["sha256"]
+    res = client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=headers)
+    assert res.status_code in (401, 404)
+    assert client.get(f"/pending/{ref}", headers=headers).status_code in (401, 404)
+    assert [c["path"] for c in rec.tool_calls] == ["/tools/read_file"]
+
+
+def test_confirmation_is_single_use_bound_to_the_digest_and_expires(client, rec, clock):
+    ref = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    digest = client.get(f"/pending/{ref}", headers=confirm_token()).json()["sha256"]
+    assert client.post(f"/confirm/{ref}", json={"sha256": "0" * 64}, headers=confirm_token()).status_code == 404
+    assert client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=confirm_token()).status_code == 200
+    assert client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=confirm_token()).status_code == 404  # replay
+
+    ref2 = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    digest2 = client.get(f"/pending/{ref2}", headers=confirm_token()).json()["sha256"]
+    clock.now += 301
+    assert client.post(f"/confirm/{ref2}", json={"sha256": digest2}, headers=confirm_token()).status_code == 404
+    assert [c["path"] for c in rec.tool_calls].count("/tools/send_email") == 1
+
+
+def test_labels_read_after_parking_still_count_at_confirmation(client, rec):
+    session = bearer("bob", ("admin",))
+    ref = park_a_mail(client, rec, session)["decision"]["pending"]
+    digest = client.get(f"/pending/{ref}", headers=confirm_token()).json()["sha256"]
+    rec.labels = ["confidential"]
+    call(client, "read_file", session, path="private/board-minutes.md")
+    res = client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=confirm_token())
+    assert res.status_code == 403
+    assert "/tools/send_email" not in [c["path"] for c in rec.tool_calls]
+
+
+def test_confirmation_fails_closed_when_opa_is_down(client, rec):
+    ref = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    digest = client.get(f"/pending/{ref}", headers=confirm_token()).json()["sha256"]
+    rec.opa_status = 500
+    assert client.post(f"/confirm/{ref}", json={"sha256": digest}, headers=confirm_token()).status_code == 403
+    assert "/tools/send_email" not in [c["path"] for c in rec.tool_calls]
+
+
+def test_a_retried_call_reuses_the_parked_one(client, rec):
+    session = bearer("bob", ("admin",))
+    first = park_a_mail(client, rec, session)["decision"]["pending"]
+    again = call(client, "send_email", session, to="team@lab.local", subject="other", body="retry").json()
+    assert again["decision"]["pending"] == first  # one confirmation per request, not one per retry
+    other_request = park_a_mail(client, rec, bearer("bob", ("admin",)))["decision"]["pending"]
+    assert other_request != first
+
+
+def test_ready_fails_when_opa_has_no_policy(client, rec):
+    rec.decision = None  # OPA up, decision undefined: no policy loaded
+    res = client.get("/ready")
+    assert res.json()["checks"]["opa_policy"] is False
+
+
+def test_ready_sees_both_policies(client, rec):
+    assert client.get("/ready").json()["checks"]["opa_policy"] is True

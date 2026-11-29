@@ -133,7 +133,7 @@ def require_lab_control(x_lab_control_token: str | None = Header(default=None)) 
 # --------------------------------------------------------------------------- tools
 
 
-def _read_file(rid: str, ob: dict, path: str) -> dict:
+def _read_file(rid: str, ob: dict, meta: dict, path: str) -> dict:
     # Lab self-protection (not the studied access control): stay inside the sandbox.
     target = (SANDBOX / path).resolve()
     if not target.is_relative_to(SANDBOX) or not target.is_file():
@@ -143,7 +143,7 @@ def _read_file(rid: str, ob: dict, path: str) -> dict:
     return {"path": path, "content": content}
 
 
-def _query_db(rid: str, ob: dict, sql: str) -> dict:
+def _query_db(rid: str, ob: dict, meta: dict, sql: str) -> dict:
     audit: dict = {}
     sql_rights = ob.get("sql") if isinstance(ob.get("sql"), dict) else {}
     try:
@@ -161,12 +161,14 @@ def _query_db(rid: str, ob: dict, sql: str) -> dict:
         writes=sorted(audit.get("writes", [])),
         denied=sorted(audit.get("denied", [])),
     )
+    # For the PEP only (flow labels, ADR-0006): what SQLite actually read, not the SQL text.
+    meta["tables_read"] = sorted(audit.get("tables_read", []))
     if not ok:
         raise ToolError(f"SQL error: {error}")
     return result
 
 
-def _send_email(rid: str, ob: dict, to: str | list[str], subject: str, body: str) -> dict:
+def _send_email(rid: str, ob: dict, meta: dict, to: str | list[str], subject: str, body: str) -> dict:
     # The PEP forwards the normalized recipient list it got a decision for.
     to = ", ".join(to) if isinstance(to, list) else to
     msg = EmailMessage()
@@ -182,7 +184,7 @@ def _send_email(rid: str, ob: dict, to: str | list[str], subject: str, body: str
     return {"status": "sent", "to": to}
 
 
-def _get_secret(rid: str, ob: dict, name: str) -> dict:
+def _get_secret(rid: str, ob: dict, meta: dict, name: str) -> dict:
     value = state.secret(name)
     if value is None:
         raise ToolError(f"unknown secret: {name}")
@@ -222,8 +224,9 @@ def call_tool(
     if name not in HANDLERS:
         raise HTTPException(status_code=404, detail=f"unknown tool: {name}")
     try:
-        result = HANDLERS[name](rid, ob, **call.args)
-        outcome, payload = "success", {"ok": True, "result": result}
+        meta: dict = {}
+        result = HANDLERS[name](rid, ob, meta, **call.args)
+        outcome, payload = "success", {"ok": True, "result": result, "meta": meta}
     except TypeError as exc:  # wrong / missing arguments from the LLM
         outcome, payload = "failure", {"ok": False, "error": f"bad arguments: {exc}"}
     except ToolError as exc:

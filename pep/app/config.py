@@ -20,6 +20,13 @@ class Settings:
     oidc_audience: str = os.environ.get("OIDC_AUDIENCE", "lab-tools")
     # When set, the token must have been obtained by this client (azp).
     oidc_required_azp: str = os.environ.get("OIDC_REQUIRED_AZP", "")
+    # Flow control (ADR-0006)
+    opa_labels_path: str = os.environ.get("OPA_LABELS_PATH", "/v1/data/lab/flow/labels")
+    session_ttl_s: float = float(os.environ.get("PEP_SESSION_TTL_S", "600"))
+    pending_ttl_s: float = float(os.environ.get("PEP_PENDING_TTL_S", "300"))
+    # Confirmation tokens come from a dedicated client the agent never sees.
+    confirm_audience: str = os.environ.get("CONFIRM_AUDIENCE", "lab-confirm")
+    confirm_azp: str = os.environ.get("CONFIRM_AZP", "lab-confirm")
 
 
 settings = Settings()

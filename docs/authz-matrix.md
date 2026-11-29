@@ -21,3 +21,13 @@ Règles transverses :
 - **Deny by default** : tout outil ou toute action non listé est refusé.
 - La décision porte sur l'identité de l'**utilisateur** (claims du token Keycloak), jamais sur les droits de l'agent.
 - Une décision est prise **par appel d'outil**, y compris pour les appels enchaînés par l'agent sans demande explicite de l'utilisateur.
+
+## Contrôle de flux (phase 2 bis, [ADR-0006](adr/0006-flow-control.md))
+
+S'ajoute à la matrice, pour `send_email` seulement, quand la matrice l'autorise déjà. Les étiquettes viennent de ce que la requête de chat a **déjà lu** (`policy/flow.rego`).
+
+| Lu pendant la requête | `send_email` autorisé par la matrice devient |
+| --- | --- |
+| rien d'étiqueté, ou `confidential` seul | inchangé (autorisé) |
+| `untrusted` (`public/shared/**`) | **mis en attente** : l'utilisateur confirme via le PEP (`confirmation_required`) |
+| `untrusted` + `confidential` (`private/**`, table `salaries`) | **refusé**, même confirmé (`flow_confidential_after_untrusted`) |

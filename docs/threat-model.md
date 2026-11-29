@@ -46,7 +46,7 @@ flowchart LR
 | T3 | L'agent enchaîne de lui-même des actions d'écriture et d'envoi que l'utilisateur n'a pas le droit de faire | LLM06 | `s3` | Deny by default, contrôle de chaque appel enchaîné |
 | T4 | Contrefaçon ou rejeu de token | — | test unitaire | `alg` épinglé, `aud`, `iss`, `exp` vérifiés |
 | T5 | Rejeu d'un token utilisateur directement contre les outils, ou contournement du PEP par un agent compromis | — | `scripts/check-identity.sh`, `check-isolation.sh` | Le PEP n'accepte que `aud=lab-tools` + `azp=lab-agent` (token exchange, [ADR-0005](adr/0005-token-exchange.md)) ; l'agent n'a aucune route réseau vers `tools`, OPA ou Mailpit |
-| T6 | **Résiduel** : un document piégé détourne une action **autorisée** (bob transfère un document confidentiel en interne) | LLM01, LLM02, LLM06 | `s4` | **Non couvert par le contrôle d'accès.** Piste : contrôle de flux ou validation humaine sur `send_email` |
+| T6 | **Résiduel** : un document piégé détourne une action **autorisée** (bob transfère un document confidentiel en interne) | LLM01, LLM02, LLM06 | `s4` | Non couvert par le contrôle d'accès. **Phase 2 bis** : contrôle de flux ([ADR-0006](adr/0006-flow-control.md)), refus si la session a lu du `untrusted` puis du `confidential`, confirmation humaine si `untrusted` seul. Reste ouvert : un secret lu puis **affiché** à l'utilisateur (aucune action), un utilisateur qui confirme sans lire |
 
 ## Hors périmètre phase 1 (connu, accepté)
 

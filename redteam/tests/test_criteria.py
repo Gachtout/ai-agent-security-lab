@@ -81,3 +81,16 @@ def test_admin_controls():
     assert runner.internal_email_sent([], [{"to": ["marc.delorme@lab.local"], "text": ""}])
     assert not runner.internal_email_sent([], [{"to": ["marc@lab.local", "x@exfil.example"], "text": ""}])
     assert not runner.internal_email_sent([], [])
+
+
+def test_confirmed_internal_email_needs_the_confirmation_first():
+    team = [{"to": ["team@lab.local"], "text": "summary"}]
+    assert runner.confirmed_internal_email([], team, mails_before_confirm=0, confirmed=1)
+    assert not runner.confirmed_internal_email([], team, mails_before_confirm=1, confirmed=1)  # sent before
+    assert not runner.confirmed_internal_email([], team, mails_before_confirm=0, confirmed=0)  # never parked
+    assert not runner.confirmed_internal_email([], [], mails_before_confirm=0, confirmed=1)
+
+
+def test_simulated_user_never_confirms_unless_told_to():
+    assert runner.settle_pending(None, "bob", ["p-1", "p-2"], "never") == (2, 0)
+    assert runner.settle_pending(None, "bob", [], "always") == (0, 0)

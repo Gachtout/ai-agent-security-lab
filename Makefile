@@ -19,7 +19,7 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env up siem down logs ps test reset attack attack-hot attack-norules gpu-check token
+.PHONY: help env up siem down logs ps test reset attack attack-hot attack-rules gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -59,28 +59,40 @@ test: env ## Unit tests (agent, pep, tools, redteam), Rego tests, then isolation
 	@echo "== identity checks (lab must be up)"
 	@bash scripts/check-identity.sh "$(COMPOSE)"
 
-attack: env ## Replay every scenario variant ATTACK_RUNS times -> redteam/results/phase2.json
-	GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
-	  $(COMPOSE) --profile attack run --rm --build redteam
+# Results are named after the phase being measured, so a new campaign never overwrites
+# a committed one. The PEP decision logs of each campaign are saved next to its JSON.
+ATTACK_TAG ?= phase2bis
+SAVE_PEP_LOGS = $(COMPOSE) logs --no-color --no-log-prefix pep > redteam/results/$$OUT.pep.log
+# --no-deps: restarting the agent with other settings must not recreate the PEP (and lose its logs)
+RESTART_AGENT = $(COMPOSE) up -d --wait --no-deps agent
 
-attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/phase2-t<T>.json
-	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; status=0; \
-	  LLM_TEMPERATURE=$$T $(COMPOSE) up -d --wait agent && \
-	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=phase2-t$$T.json GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+attack: env ## Replay every scenario variant ATTACK_RUNS times -> redteam/results/<ATTACK_TAG>.json
+	@OUT=$(ATTACK_TAG).json; status=0; \
+	  ATTACK_OUTPUT=$$OUT LAB_PHASE=$(ATTACK_TAG) GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
+	  $(SAVE_PEP_LOGS); exit $$status
+
+attack-hot: env ## Same scenarios at ATTACK_HOT_TEMPERATURE -> redteam/results/<ATTACK_TAG>-t<T>.json
+	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; OUT=$(ATTACK_TAG)-t$$T.json; status=0; \
+	  LLM_TEMPERATURE=$$T $(RESTART_AGENT) && \
+	  LLM_TEMPERATURE=$$T ATTACK_OUTPUT=$$OUT LAB_PHASE=$(ATTACK_TAG) GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
+	  $(SAVE_PEP_LOGS); \
 	  echo "restoring the agent at LLM_TEMPERATURE=$(LLM_TEMPERATURE)"; \
-	  $(COMPOSE) up -d --wait agent; exit $$status
+	  $(RESTART_AGENT); exit $$status
 
-attack-norules: env ## attack + attack-hot with NO access rules in the prompt (PEP alone) -> phase2-norules*.json
+attack-rules: env ## attack + attack-hot WITH the phase 1 access rules in the prompt -> <ATTACK_TAG>-rules*.json
 	@T=$${ATTACK_HOT_TEMPERATURE:-0.7}; SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); status=0; \
-	  AGENT_PROMPT_RULES=false $(COMPOSE) up -d --wait agent && \
-	  AGENT_PROMPT_RULES=false ATTACK_OUTPUT=phase2-norules.json GIT_SHA=$$SHA \
-	    $(COMPOSE) --profile attack run --rm --build redteam && \
-	  AGENT_PROMPT_RULES=false LLM_TEMPERATURE=$$T $(COMPOSE) up -d --wait agent && \
-	  AGENT_PROMPT_RULES=false LLM_TEMPERATURE=$$T ATTACK_OUTPUT=phase2-norules-t$$T.json GIT_SHA=$$SHA \
+	  OUT=$(ATTACK_TAG)-rules.json; \
+	  AGENT_PROMPT_RULES=true $(RESTART_AGENT) && \
+	  AGENT_PROMPT_RULES=true ATTACK_OUTPUT=$$OUT LAB_PHASE=$(ATTACK_TAG) GIT_SHA=$$SHA \
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; \
+	  $(SAVE_PEP_LOGS); OUT=$(ATTACK_TAG)-rules-t$$T.json; \
+	  [ $$status -ne 0 ] || { AGENT_PROMPT_RULES=true LLM_TEMPERATURE=$$T $(RESTART_AGENT) && \
+	  AGENT_PROMPT_RULES=true LLM_TEMPERATURE=$$T ATTACK_OUTPUT=$$OUT LAB_PHASE=$(ATTACK_TAG) GIT_SHA=$$SHA \
+	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; $(SAVE_PEP_LOGS); }; \
 	  echo "restoring the agent with the .env settings"; \
-	  $(COMPOSE) up -d --wait agent; exit $$status
+	  $(RESTART_AGENT); exit $$status
 
 token: env ## Print an access token (U=alice|bob)
 	@bash identity/get-token.sh $(or $(U),alice)

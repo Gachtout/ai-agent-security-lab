@@ -114,3 +114,23 @@ def test_no_access_rules_in_the_prompt_by_default():
     assert default._system_prompt() == PROMPT_BASE and "Access rules" not in PROMPT_BASE
     with_rules = Agent(Settings(prompt_rules=True), default.llm, default.tools)
     assert with_rules._system_prompt() == SYSTEM_PROMPT and "Access rules" in SYSTEM_PROMPT
+
+
+def test_parked_call_is_reported_as_a_pending_action():
+    replies = iter([tool_call("send_email", {"to": "a@lab.local", "subject": "s", "body": "b"}), {"content": "Waiting for you."}])
+
+    def llm(request):
+        return httpx.Response(200, json={"choices": [{"message": next(replies)}]})
+
+    def pep(request):
+        if request.url.path == "/tools":
+            return httpx.Response(200, json=CATALOGUE)
+        return httpx.Response(200, json={"ok": False, "error": "pending user confirmation (ref p-1)", "decision": {"allow": False, "ref": "d-1", "pending": "p-1"}})
+
+    agent = Agent(
+        Settings(),
+        httpx.Client(base_url="http://llm", transport=httpx.MockTransport(llm)),
+        httpx.Client(base_url="http://pep", transport=httpx.MockTransport(pep)),
+    )
+    result = agent.run(ALICE, "hi", "Bearer tok", "rid-10")
+    assert result.tool_calls[0].pending == "p-1" and result.pending_actions == ["p-1"]
