@@ -1,0 +1,12 @@
+[project]
+name = "lab-tools"
+version = "0.1.0"
+description = "Deliberately risky mocked tools for the AI Agent Security Lab"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.28"]

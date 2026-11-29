@@ -1,0 +1,11 @@
+# NVIDIA GPU for Ollama. Enabled by GPU=1 in .env (see Makefile).
+# Windows: Docker Desktop + WSL2 backend + recent NVIDIA driver. Check with `make gpu-check`.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

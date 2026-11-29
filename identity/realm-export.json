@@ -1,0 +1,67 @@
+{
+  "realm": "lab",
+  "enabled": true,
+  "displayName": "AI Agent Security Lab",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      { "name": "analyst", "description": "Read-only access to non-sensitive HR data" },
+      { "name": "admin", "description": "Full HR access, internal email" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "lab-agent",
+      "name": "AI agent API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KC_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["basic", "profile", "email", "roles"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "audience-lab-agent",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "lab-agent",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@lab.local",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Analyst",
+      "realmRoles": ["analyst"],
+      "credentials": [{ "type": "password", "value": "${ALICE_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@lab.local",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Admin",
+      "realmRoles": ["admin"],
+      "credentials": [{ "type": "password", "value": "${BOB_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

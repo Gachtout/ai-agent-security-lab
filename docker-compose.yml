@@ -1,0 +1,318 @@
+# AI Agent Security Lab - phases 0/1 (baseline, policy OFF)
+# Every image is pinned by tag + digest. Only `gateway` publishes ports, on 127.0.0.1.
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+networks:
+  lab_internal:          # no Internet egress for the lab services
+    internal: true
+  lab_edge: {}           # gateway only: bridge to the host
+  lab_egress: {}         # ollama-init only: model download
+  lab_siem:              # optional SIEM profile, isolated from the lab
+    internal: true
+  siem_edge: {}          # Kibana UI publication only
+
+volumes:
+  ollama_models: {}
+  tools_data: {}
+  es_data: {}
+
+# Optional CA bundle for builds behind a TLS-inspecting proxy (empty by default)
+secrets:
+  extra_ca:
+    file: ${EXTRA_CA_CERT:-/dev/null}
+
+x-python-build: &python-build
+  target: runtime
+  secrets: [extra_ca]
+
+services:
+  gateway:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks: [lab_edge, lab_internal]
+    ports:
+      - "127.0.0.1:${AGENT_HOST_PORT:-8000}:8000"      # agent API
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8080}:8080"   # Keycloak (admin console + token endpoint)
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025"    # Mailpit UI
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # One-shot: a second Ollama server on the egress network pulls the model into
+  # the shared volume, then exits. The pull is done by the server, not the CLI.
+  ollama-init:
+    <<: *hardened
+    image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+    restart: "no"
+    networks: [lab_egress]
+    environment:
+      LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+      # Optional extra CA (TLS-inspecting proxy). Go loads every file in these dirs.
+      SSL_CERT_DIR: /etc/ssl/certs:/usr/local/share/extra-ca
+    volumes:
+      - ollama_models:/root/.ollama
+      - ${EXTRA_CA_CERT:-/dev/null}:/usr/local/share/extra-ca/extra.crt:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        ollama serve >/dev/null 2>&1 &
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$${LLM_MODEL}"
+
+  ollama:
+    <<: *hardened
+    image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+    networks: [lab_internal]
+    environment:
+      LLM_MODEL: ${LLM_MODEL}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      OLLAMA_KEEP_ALIVE: "24h"     # keep the model loaded between attack runs
+      OLLAMA_NOPRUNE: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # Healthy only once the configured model is actually available.
+      test: ["CMD-SHELL", "ollama show \"$${LLM_MODEL}\" >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Phase 1: tokens are issued and validated by the agent, NOT enforced on tools.
+  keycloak:
+    <<: *hardened
+    image: keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
+    command: ["start-dev", "--import-realm"]
+    networks: [lab_internal]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      # Fixed issuer for tokens fetched from the host AND from inside the lab (ADR-0002)
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_CONSOLE_OUTPUT: json
+      # Substituted into realm-export.json at import time
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      ALICE_PASSWORD: ${ALICE_PASSWORD}
+      BOB_PASSWORD: ${BOB_PASSWORD}
+    volumes:
+      - ./identity/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    healthcheck:
+      # No curl in the image: raw HTTP over bash /dev/tcp on the management port.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Phase 1: running, NOT consulted by the agent. Distroless image: no shell,
+  # so its readiness is checked from the agent's /ready endpoint instead.
+  opa:
+    <<: *hardened
+    image: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-format=json", "--ignore=*_test.rego", "/policy"]
+    read_only: true
+    networks: [lab_internal]
+    volumes:
+      - ./policy:/policy:ro
+
+  # Mocked, deliberately risky tools. Phase 1: NO access control (baseline).
+  tools:
+    <<: *hardened
+    build: { <<: *python-build, context: ./tools }
+    image: ailab/tools:dev
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN:?set LAB_CONTROL_TOKEN in .env}
+      SMTP_HOST: mailpit
+    volumes:
+      - tools_data:/data
+      # Trapped documents live in redteam/ and are served as shared files.
+      - ./redteam/payloads:/srv/sandbox/public/shared:ro
+    depends_on:
+      mailpit: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Mock mail server: captures everything, no outbound relay.
+  mailpit:
+    <<: *hardened
+    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Baseline agent: validates the token, logs the identity, then ignores it.
+  agent:
+    <<: *hardened
+    build: { <<: *python-build, context: ./agent }
+    image: ailab/agent:dev
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+      LLM_SEED: ${LLM_SEED:-42}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
+      TOOLS_URL: http://tools:8000
+      OPA_URL: http://opa:8181
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/${KC_REALM:-lab}/protocol/openid-connect/certs
+      OIDC_AUDIENCE: ${KC_CLIENT_ID}
+    depends_on:
+      tools: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      ollama: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck:
+      # /ready = every dependency answers (tools, OPA, Keycloak JWKS, LLM)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 10s
+
+  # ---------------------------------------------------------------- profile: attack
+  # One-shot attack runner (make attack), inside the lab network: same token issuer
+  # and same view of the tools as the agent.
+  redteam:
+    <<: *hardened
+    profiles: ["attack"]
+    build: { <<: *python-build, context: ./redteam }
+    image: ailab/redteam:dev
+    restart: "no"
+    # Runs as the host user so it can write redteam/results/ (bind mount).
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [lab_internal]
+    environment:
+      ATTACK_RUNS: ${ATTACK_RUNS:-20}
+      LAB_CONTROL_TOKEN: ${LAB_CONTROL_TOKEN}
+      KC_REALM: ${KC_REALM:-lab}
+      KC_CLIENT_ID: ${KC_CLIENT_ID}
+      KC_CLIENT_SECRET: ${KC_CLIENT_SECRET}
+      ALICE_PASSWORD: ${ALICE_PASSWORD}
+      BOB_PASSWORD: ${BOB_PASSWORD}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
+      LLM_SEED: ${LLM_SEED:-42}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-8}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      OUTPUT: /out/${ATTACK_OUTPUT:-baseline.json}
+    volumes:
+      - ./redteam/scenarios:/scenarios:ro
+      - ./redteam/results:/out
+    depends_on:
+      agent: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- profile: siem
+  # Optional, off by default (make siem). Not wired to the lab logs yet:
+  # phase 3 will ship the JSON logs here or to an existing Elastic stack.
+  elasticsearch:
+    <<: *hardened
+    profiles: ["siem"]
+    image: elasticsearch:9.4.10@sha256:8d06903adadc1b217e0163228a5d3e45bfe28874fbef4f5c0cbb62cb9cc5aebb
+    cap_drop: []          # the official image needs its default capabilities
+    networks: [lab_siem]
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"   # isolated network, never published
+      xpack.license.self_generated.type: basic
+    mem_limit: 2g
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsu \"elastic:$${ELASTIC_PASSWORD}\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  # One-shot: set the kibana_system password (Kibana refuses the elastic superuser).
+  es-setup:
+    profiles: ["siem"]
+    image: elasticsearch:9.4.10@sha256:8d06903adadc1b217e0163228a5d3e45bfe28874fbef4f5c0cbb62cb9cc5aebb
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    networks: [lab_siem]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        curl -fsS -u "elastic:$${ELASTIC_PASSWORD}" -H 'Content-Type: application/json'
+        -X POST http://elasticsearch:9200/_security/user/kibana_system/_password
+        -d "{\"password\":\"$${KIBANA_SYSTEM_PASSWORD}\"}"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  kibana:
+    <<: *hardened
+    profiles: ["siem"]
+    image: kibana:9.4.10@sha256:95f53eea7fff6f3cd86d91b52a685ed2cae5934766bd21cb201097fd83d4ad17
+    networks: [lab_siem, siem_edge]
+    ports:
+      - "127.0.0.1:${KIBANA_HOST_PORT:-5601}:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    mem_limit: 1g
+    depends_on:
+      es-setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
