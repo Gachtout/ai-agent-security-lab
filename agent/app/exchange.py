@@ -7,6 +7,8 @@ audience and the actor change. Done once per chat request, reused for its tool c
 
 import httpx
 
+from .logjson import safe_error
+
 GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
 
@@ -40,7 +42,7 @@ class TokenExchanger:
                 },
             )
         except httpx.HTTPError as exc:
-            raise ExchangeError(f"token endpoint unreachable: {exc}") from exc
+            raise ExchangeError(f"token endpoint unreachable: {safe_error(exc)}") from exc
         if resp.status_code != 200:
             raise ExchangeError(f"token exchange refused: HTTP {resp.status_code} {resp.text[:200]}")
         token = resp.json().get("access_token")

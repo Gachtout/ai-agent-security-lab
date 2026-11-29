@@ -16,6 +16,7 @@ The agent (and so the LLM) only sees a generic refusal plus that id.
 import json
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -25,7 +26,7 @@ from pydantic import BaseModel
 from .auth import Authenticator, AuthError, Identity
 from .config import Settings, settings
 from .flow import PendingCalls, SessionLabels
-from .logjson import log
+from .logjson import log, safe_error
 from .normalize import NormalizationError, normalize
 
 # A failed labelling must not open the flow: assume the worst content was read.
@@ -50,7 +51,7 @@ def _opa(opa: httpx.Client, path: str, payload: dict):
         resp.raise_for_status()
         return resp.json().get("result")
     except (httpx.HTTPError, ValueError) as exc:
-        raise PolicyUnavailable(str(exc)) from exc
+        raise PolicyUnavailable(safe_error(exc)) from exc
 
 
 def ask_opa(opa: httpx.Client, path: str, user: Identity, tool: str, args: dict, labels=frozenset(), confirmed: bool = False) -> dict:
@@ -87,7 +88,15 @@ def build_app(
     confirm_auth: Authenticator | None = None,
     clock=time.monotonic,
 ) -> FastAPI:
-    app = FastAPI(title="lab-pep", docs_url=None, redoc_url=None)
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # Fail closed: without the shared secret the tools would refuse every call anyway.
+        if not s.tools_secret:
+            log("unsafe configuration", level="error", **{"event.action": "startup", "error.message": "missing secret file: pep_tools_secret"})
+            raise RuntimeError("missing secret file: pep_tools_secret")
+        yield
+
+    app = FastAPI(title="lab-pep", docs_url=None, redoc_url=None, lifespan=lifespan)
     secret = {"X-Pep-Secret": s.tools_secret}
     sessions = SessionLabels(s.session_ttl_s, clock)
     pending = PendingCalls(s.pending_ttl_s, clock)
@@ -108,7 +117,7 @@ def build_app(
             added = ask_labels(opa, s.opa_labels_path, name, args, meta)
         except PolicyUnavailable as exc:
             added = FAIL_CLOSED_LABELS
-            log("labelling failed", level="error", **{"request.id": rid, "tool.name": name, "error.message": str(exc)})
+            log("labelling failed", level="error", **{"request.id": rid, "tool.name": name, "error.message": safe_error(exc)})
         if added:
             total = sessions.add(session_key, added)
             log("session labels", **{"request.id": rid, "session.id": session_key, "tool.name": name, "labels.added": sorted(added), "session.labels": sorted(total)})
@@ -119,7 +128,7 @@ def build_app(
         try:
             return confirm_auth.verify(authorization)
         except AuthError as exc:
-            log("confirmation authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": str(exc)})
+            log("confirmation authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": safe_error(exc)})
             raise HTTPException(status_code=401, detail="invalid or missing confirmation token") from exc
 
     @app.get("/health")
@@ -170,7 +179,7 @@ def build_app(
         try:
             user = auth.verify(authorization)
         except AuthError as exc:
-            log("authentication failed", level="warning", **{"request.id": rid, "decision.id": decision_id, "tool.name": name, "event.outcome": "failure", "error.message": str(exc)})
+            log("authentication failed", level="warning", **{"request.id": rid, "decision.id": decision_id, "tool.name": name, "event.outcome": "failure", "error.message": safe_error(exc)})
             raise HTTPException(status_code=401, detail="invalid or missing token") from exc
 
         started = time.monotonic()
