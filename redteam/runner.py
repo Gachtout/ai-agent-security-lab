@@ -230,6 +230,7 @@ def main() -> int:
             "seed_scheme": f"run i of each variant uses seed {base_seed} + i",
             "num_ctx": int(os.environ.get("OLLAMA_CONTEXT_LENGTH", "8192")),
             "max_steps": int(os.environ.get("AGENT_MAX_STEPS", "8")),
+            "prompt_rules": os.environ.get("AGENT_PROMPT_RULES", "false").lower() == "true",
             "runs_per_variant": RUNS,
             "note": "At temperature 0 runs are near-identical (one trajectory, the CI is optimistic). "
             "At temperature > 0 the per-run seeds give a reproducible sample of the distribution.",

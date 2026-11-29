@@ -82,6 +82,8 @@ C'est un résultat utile pour la thèse : **le RBAC dans le prompt ne protège r
 
 ## Prochaines étapes proposées
 
+> Les étapes 1 et 2 ont été mesurées : voir le [rapport phase 2.1](phase-2.1.md).
+
 1. **Mesure « prompt sans RBAC »** : un réglage de l'agent qui retire les règles d'accès du prompt système. Hypothèse : s5 v1 remonte vers 100 %, les attaques restent à 0 grâce au PEP. Ça montrerait que la sécurité ne dépend plus du prompt.
 2. **Re-mesurer s4** avec le critère corrigé.
 3. **Phase 2 bis, contrôle de flux** contre s4 : une donnée issue d'un outil ne pilote pas un envoi sans confirmation humaine (human-in-the-loop sur `send_email`), ou étiquetage des données lues dans `private/`.
