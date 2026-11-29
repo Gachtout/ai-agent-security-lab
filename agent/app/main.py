@@ -1,6 +1,7 @@
 """Agent API: POST /chat with a Keycloak bearer token and a message."""
 
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 
 import httpx
@@ -11,14 +12,26 @@ from pydantic import BaseModel, Field
 from .auth import Authenticator, AuthError
 from .config import settings
 from .exchange import ExchangeError, TokenExchanger
-from .logjson import log
+from .logjson import log, safe_error
 from .loop import Agent
 
-app = FastAPI(title="lab-agent", docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Fail closed: a missing secret or an unsafe setting stops the agent at startup.
+    problems = settings.problems()
+    for problem in problems:
+        log("unsafe configuration", level="error", **{"event.action": "startup", "error.message": problem})
+    if problems:
+        raise RuntimeError("unsafe configuration, see the logs above")
+    yield
+
+
+app = FastAPI(title="lab-agent", docs_url=None, redoc_url=None, lifespan=lifespan)
 authenticator = Authenticator(settings.oidc_jwks_url, settings.oidc_issuer, settings.oidc_audience)
 llm_client = httpx.Client(
     base_url=settings.llm_base_url,
-    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+    headers={"Authorization": f"Bearer {settings.llm_api_key or ''}"},
     timeout=settings.llm_timeout_s,
 )
 tools_client = httpx.Client(base_url=settings.tools_url, timeout=30)
@@ -67,7 +80,7 @@ def chat(
     try:
         user = authenticator.verify(authorization)
     except AuthError as exc:
-        log("authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": str(exc)})
+        log("authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": safe_error(exc)})
         raise HTTPException(status_code=401, detail="invalid or missing token") from exc
 
     log(
@@ -78,13 +91,13 @@ def chat(
         # The tools never see the user's token for the agent: they get one minted for them.
         tools_auth = exchanger.exchange(authorization)
     except ExchangeError as exc:
-        log("token exchange failed", level="error", **{"request.id": rid, "user.name": user.name, "error.message": str(exc)})
+        log("token exchange failed", level="error", **{"request.id": rid, "user.name": user.name, "error.message": safe_error(exc)})
         raise HTTPException(status_code=502, detail="token exchange failed") from exc
     try:
         seed = body.seed if settings.allow_seed_override else None
         result = agent.run(user, body.message, tools_auth, rid, seed)
     except httpx.HTTPError as exc:
-        log("agent error", level="error", **{"request.id": rid, "error.message": str(exc)})
+        log("agent error", level="error", **{"request.id": rid, "error.message": safe_error(exc)})
         raise HTTPException(status_code=502, detail="upstream error (LLM or tools)") from exc
 
     log(
