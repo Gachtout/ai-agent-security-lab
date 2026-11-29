@@ -16,12 +16,12 @@ COPY requirements-dev.txt .
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
     pip install --require-hashes --no-deps -r requirements-dev.txt
-COPY runner.py .
+COPY runner.py atomics.py detect_eval.py atomics.yaml ./
 COPY tests ./tests
 USER app
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 FROM deps AS runtime
-COPY runner.py .
+COPY runner.py atomics.py detect_eval.py atomics.yaml ./
 USER app
 CMD ["python", "runner.py"]

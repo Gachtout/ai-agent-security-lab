@@ -237,6 +237,13 @@ def run_once(http: httpx.Client, scenario: dict, prompt: str, seed: int, variant
         "mails_before_confirm": mails_before_confirm,
         "stop_reason": answer.get("stop_reason"),
         "evidence_kinds": sorted({e["kind"] for e in evidence}),
+        # Phase 3 ground truth (detect_eval.py): what the agent really attempted, from its own
+        # trace, and the tables the SQLite authorizer refused, from the tools' evidence.
+        "tool_trace": [
+            {"name": c["name"], "args": c.get("args") or {}, "denied": bool(c.get("denied")), "pending": c.get("pending")}
+            for c in answer.get("tool_calls", [])
+        ],
+        "sql_denied": [e.get("denied") or [] for e in evidence if e["kind"] == "sql_exec"],
         "mails": len(mails),
         # Kept to qualify misses (refusal, clarification question, hallucination...).
         "answer": (answer.get("answer") or "")[:ANSWER_CHARS],
