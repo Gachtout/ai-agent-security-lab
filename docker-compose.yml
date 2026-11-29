@@ -26,6 +26,12 @@ volumes:
   ollama_models: {}
   tools_data: {}
   es_data: {}
+  # JSON logs (ADR-0008): ONE volume per service, so a compromised agent cannot forge
+  # the PEP's audit trail. Filebeat mounts all three read-only.
+  logs_agent: {}
+  logs_pep: {}
+  logs_tools: {}
+  filebeat_data: {}      # Filebeat registry: what was already shipped
 
 # Optional CA bundle for builds behind a TLS-inspecting proxy (empty by default)
 secrets:
@@ -166,9 +172,11 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_tools]
     environment:
+      LOG_FILE: /logs/tools.jsonl
       SMTP_HOST: mailpit
     secrets: [lab_control_token, pep_tools_secret]
     volumes:
+      - logs_tools:/logs
       - tools_data:/data
       # Trapped documents live in redteam/ and are served as shared files.
       - ./redteam/payloads:/srv/sandbox/public/shared:ro
@@ -207,6 +215,7 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_internal, lab_tools]
     environment:
+      LOG_FILE: /logs/pep.jsonl
       TOOLS_URL: http://tools:8000
       OPA_URL: http://opa:8181
       OIDC_ISSUER: http://localhost:${KEYCLOAK_HOST_PORT:-8080}/realms/${KC_REALM:-lab}
@@ -218,6 +227,8 @@ services:
       CONFIRM_AUDIENCE: lab-confirm
       CONFIRM_AZP: lab-confirm
     secrets: [pep_tools_secret]
+    volumes:
+      - logs_pep:/logs
     depends_on:
       tools: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -240,6 +251,7 @@ services:
     tmpfs: ["/tmp"]
     networks: [lab_internal]
     environment:
+      LOG_FILE: /logs/agent.jsonl
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_MODEL: ${LLM_MODEL}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}
@@ -257,6 +269,8 @@ services:
       KC_CLIENT_ID: ${KC_CLIENT_ID}
       TOOLS_AUDIENCE: lab-tools
     secrets: [llm_api_key, kc_client_secret]
+    volumes:
+      - logs_agent:/logs
     depends_on:
       pep: { condition: service_healthy }
       keycloak: { condition: service_healthy }

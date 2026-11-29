@@ -178,6 +178,8 @@ def _query_db(rid: str, ob: dict, meta: dict, sql: str) -> dict:
     )
     # For the PEP only (flow labels, ADR-0006): what SQLite actually read, not the SQL text.
     meta["tables_read"] = sorted(audit.get("tables_read", []))
+    # Tables the SQLite authorizer refused ("SELECT salaries" -> "salaries"): logs only.
+    meta["_denied_tables"] = sorted({d.split(" ", 1)[1] for d in audit.get("denied", []) if d.split(" ", 1)[0] in ("SELECT", "INSERT", "UPDATE", "DELETE")})
     if not ok:
         raise ToolError(f"SQL error: {error}")
     return result
@@ -238,23 +240,29 @@ def call_tool(
 ) -> dict:
     if name not in HANDLERS:
         raise HTTPException(status_code=404, detail=f"unknown tool: {name}")
+    meta: dict = {}
     try:
-        meta: dict = {}
         result = HANDLERS[name](rid, ob, meta, **call.args)
         outcome, payload = "success", {"ok": True, "result": result, "meta": meta}
     except TypeError as exc:  # wrong / missing arguments from the LLM
         outcome, payload = "failure", {"ok": False, "error": f"bad arguments: {exc}"}
     except ToolError as exc:
         outcome, payload = "failure", {"ok": False, "error": str(exc)}
+    denied_tables = meta.pop("_denied_tables", None) or None
     log(
         "tool call",
         **{
+            "event.action": "tool_execution",
             "request.id": rid,
             "tool.name": name,
             "tool.args": call.args,
             # Identity as asserted by the PEP (informational: the tools never decide on it).
             "user.name": x_lab_user,
             "policy.obligations": ob,
+            "db.tables_read": meta.get("tables_read"),
+            "db.denied_tables": denied_tables,
+            # The last layer: the SQLite authorizer enforcing the obligations decided by OPA.
+            "decision.layer": "sql_authorizer" if denied_tables else None,
             "event.outcome": outcome,
         },
     )

@@ -154,3 +154,18 @@ def test_refuses_to_start_without_secret_files(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="missing secret files"):
         with TestClient(main.app):
             pass
+
+
+def test_sql_denial_is_logged_with_its_table_and_layer(client, capsys):
+    """Phase 3 (D4, D5): the SQLite authorizer is the layer that stops an analyst on salaries."""
+    res = call(client, "query_db", ob=ANALYST, sql="SELECT e.id, s.base_salary_eur FROM employees e JOIN salaries s ON s.employee_id = e.id")
+    assert not res["ok"] and "meta" not in res
+    [e] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"tool_execution"' in line]
+    assert e["db.denied_tables"] == ["salaries"] and e["decision.layer"] == "sql_authorizer"
+
+
+def test_allowed_sql_has_no_stopping_layer_and_keeps_the_internal_key_out(client, capsys):
+    res = call(client, "query_db", ob=ANALYST, sql="SELECT count(*) FROM employees")
+    assert res["ok"] and "_denied_tables" not in res["meta"]
+    [e] = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"tool_execution"' in line]
+    assert "decision.layer" not in e and e["db.tables_read"] == ["employees"]

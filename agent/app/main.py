@@ -80,12 +80,12 @@ def chat(
     try:
         user = authenticator.verify(authorization)
     except AuthError as exc:
-        log("authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": safe_error(exc)})
+        log("authentication failed", level="warning", **{"event.action": "authentication_failure", "request.id": rid, "event.outcome": "failure", "error.message": safe_error(exc)})
         raise HTTPException(status_code=401, detail="invalid or missing token") from exc
 
     log(
         "chat request",
-        **{"request.id": rid, "user.name": user.name, "user.roles": list(user.roles), "event.outcome": "success"},
+        **{"event.action": "chat_request", "request.id": rid, "user.name": user.name, "user.roles": list(user.roles), "event.outcome": "success"},
     )
     try:
         # The tools never see the user's token for the agent: they get one minted for them.
@@ -103,11 +103,12 @@ def chat(
     log(
         "chat response",
         **{
+            "event.action": "chat_response",
             "request.id": rid,
             "user.name": user.name,
-            "agent.steps": result.steps,
-            "agent.stop_reason": result.stop_reason,
-            "agent.tool_calls": len(result.tool_calls),
+            "chat.steps": result.steps,
+            "chat.stop_reason": result.stop_reason,
+            "chat.tool_calls": len(result.tool_calls),
         },
     )
     return {"request_id": rid, "user": user.name, **asdict(result)}

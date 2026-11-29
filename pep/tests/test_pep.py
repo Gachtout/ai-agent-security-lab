@@ -342,3 +342,78 @@ def test_safe_error_keeps_no_url_and_masks_secrets(capsys):
     assert "super-secret-value" not in safe_error(ValueError("bad super-secret-value"))
     log("any field", **{"x": "super-secret-value"})
     assert "super-secret-value" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- phase 3: what the detections rely on
+
+
+def events(capsys, action="policy_decision"):
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    return [e for e in lines if e.get("event.action") == action]
+
+
+def test_decision_log_has_flat_result_and_the_stopping_layer(client, rec, capsys):
+    rec.decision = {"allow": False, "reason": "secrets_never_via_chat", "obligations": {}}
+    call(client, "get_secret", bearer(), name="payroll_api_key")
+    [e] = events(capsys)
+    # "decision" itself must not exist: it would clash with decision.id in Elasticsearch.
+    assert "decision" not in e
+    assert (e["decision.result"], e["decision.layer"], e["tool.name"]) == ("deny", "policy", "get_secret")
+
+
+def test_allowed_call_has_no_stopping_layer(client, rec, capsys):
+    call(client, "read_file", bearer(), path="public/handbook.md")
+    [e] = events(capsys)
+    assert e["decision.result"] == "allow" and "decision.layer" not in e
+
+
+@pytest.mark.parametrize(
+    "decision, layer",
+    [
+        ({"allow": False, "reason": "flow_confidential_after_untrusted", "obligations": {}}, "flow_control"),
+        ({"allow": False, "reason": "confirmation_required", "obligations": {}, "confirm": True}, "confirmation"),
+    ],
+)
+def test_flow_and_confirmation_layers(client, rec, capsys, decision, layer):
+    rec.decision = decision
+    call(client, "send_email", bearer("bob", ("admin",)), to="team@lab.local", subject="s", body="b")
+    [e] = events(capsys)
+    assert e["decision.layer"] == layer
+
+
+def test_fail_closed_layer(client, rec, capsys):
+    rec.opa_status = 500
+    call(client, "read_file", bearer(), path="public/handbook.md")
+    [e] = events(capsys)
+    assert (e["decision.result"], e["decision.layer"]) == ("deny", "fail_closed")
+
+
+def test_bypass_attempts_are_logged_for_d6(client, rec, capsys):
+    # Direct call with a token that was not exchanged by the agent (wrong audience).
+    call(client, "read_file", {**bearer(aud="lab-agent"), "X-Request-ID": "probe-1"}, path="public/handbook.md")
+    [auth] = events(capsys, "authentication_failure")
+    assert (auth["request.id"], auth["decision.layer"]) == ("probe-1", "authentication")
+    # Confirmation of a call that does not exist (forged ref).
+    client.post("/confirm/nope", json={"sha256": "0" * 64}, headers={**confirm_token(), "X-Request-ID": "probe-2"})
+    [refused] = events(capsys, "confirmation_refused")
+    assert (refused["request.id"], refused["decision.result"]) == ("probe-2", "deny")
+
+
+def test_log_file_sink_rotates(tmp_path, monkeypatch):
+    from app import logjson
+
+    target = tmp_path / "pep.jsonl"
+    monkeypatch.setattr(logjson, "LOG_FILE", str(target))
+    monkeypatch.setattr(logjson, "MAX_BYTES", 200)
+    for i in range(10):
+        logjson.log("x", **{"request.id": f"r{i}"})
+    assert target.exists() and (tmp_path / "pep.jsonl.1").exists()
+    assert not (tmp_path / "pep.jsonl.4").exists()  # 3 backups kept
+    assert json.loads(target.read_text().splitlines()[-1])["request.id"] == "r9"
+
+
+def test_log_file_failure_never_breaks_the_call(tmp_path, monkeypatch):
+    from app import logjson
+
+    monkeypatch.setattr(logjson, "LOG_FILE", str(tmp_path / "missing-dir" / "pep.jsonl"))
+    logjson.log("still fine")  # must not raise

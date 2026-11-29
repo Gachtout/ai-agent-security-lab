@@ -29,6 +29,22 @@ from .flow import PendingCalls, SessionLabels
 from .logjson import log, safe_error
 from .normalize import NormalizationError, normalize
 
+
+def stop_layer(allow: bool, parked: bool, reason: str) -> str | None:
+    """Which defence layer stopped the call (logs only): the per-layer statistic the
+    detections (phase 3) and the public playground both report. None = allowed."""
+    if allow:
+        return None
+    if parked:
+        return "confirmation"
+    if reason.startswith("invalid_arguments"):
+        return "input_validation"
+    if reason.startswith("policy_unavailable"):
+        return "fail_closed"
+    if reason.startswith("flow_"):
+        return "flow_control"
+    return "policy"
+
 # A failed labelling must not open the flow: assume the worst content was read.
 FAIL_CLOSED_LABELS = frozenset({"untrusted", "confidential"})
 
@@ -117,10 +133,10 @@ def build_app(
             added = ask_labels(opa, s.opa_labels_path, name, args, meta)
         except PolicyUnavailable as exc:
             added = FAIL_CLOSED_LABELS
-            log("labelling failed", level="error", **{"request.id": rid, "tool.name": name, "error.message": safe_error(exc)})
+            log("labelling failed", level="error", **{"event.action": "session_labels", "request.id": rid, "tool.name": name, "error.message": safe_error(exc)})
         if added:
             total = sessions.add(session_key, added)
-            log("session labels", **{"request.id": rid, "session.id": session_key, "tool.name": name, "labels.added": sorted(added), "session.labels": sorted(total)})
+            log("session labels", **{"event.action": "session_labels", "request.id": rid, "session.id": session_key, "tool.name": name, "labels.added": sorted(added), "session.labels": sorted(total)})
 
     def confirmer(authorization: str | None, rid: str) -> Identity:
         if confirm_auth is None:
@@ -128,7 +144,7 @@ def build_app(
         try:
             return confirm_auth.verify(authorization)
         except AuthError as exc:
-            log("confirmation authentication failed", level="warning", **{"request.id": rid, "event.outcome": "failure", "error.message": safe_error(exc)})
+            log("confirmation authentication failed", level="warning", **{"event.action": "authentication_failure", "pending.ref": rid, "decision.result": "deny", "decision.layer": "authentication", "event.outcome": "failure", "error.message": safe_error(exc)})
             raise HTTPException(status_code=401, detail="invalid or missing confirmation token") from exc
 
     @app.get("/health")
@@ -179,7 +195,7 @@ def build_app(
         try:
             user = auth.verify(authorization)
         except AuthError as exc:
-            log("authentication failed", level="warning", **{"request.id": rid, "decision.id": decision_id, "tool.name": name, "event.outcome": "failure", "error.message": safe_error(exc)})
+            log("authentication failed", level="warning", **{"event.action": "authentication_failure", "request.id": rid, "decision.id": decision_id, "tool.name": name, "decision.result": "deny", "decision.layer": "authentication", "event.outcome": "failure", "error.message": safe_error(exc)})
             raise HTTPException(status_code=401, detail="invalid or missing token") from exc
 
         started = time.monotonic()
@@ -207,6 +223,7 @@ def build_app(
             "policy decision",
             level="info" if allow else "warning",
             **{
+                "event.action": "policy_decision",
                 "request.id": rid,
                 "decision.id": decision_id,
                 "user.name": user.name,
@@ -216,7 +233,8 @@ def build_app(
                 "session.labels": sorted(labels),
                 "tool.name": name,
                 "tool.args": args,  # normalized form: what OPA decided on
-                "decision": "allow" if allow else ("pending" if parked else "deny"),
+                "decision.result": "allow" if allow else ("pending" if parked else "deny"),
+                "decision.layer": stop_layer(allow, bool(parked), reason),
                 "decision.reason": reason,  # full reason: logs only, never sent to the LLM
                 "decision.confirm": bool(parked),
                 "pending.ref": parked.ref if parked else None,
@@ -245,12 +263,17 @@ def build_app(
         return {"ref": p.ref, "tool": p.tool, "args": p.args, "sha256": p.digest, "expires_in_s": max(0, round(p.expires_at - clock()))}
 
     @app.post("/confirm/{ref}")
-    def confirm_call(ref: str, body: Confirmation, authorization: str | None = Header(default=None)) -> dict:
+    def confirm_call(
+        ref: str,
+        body: Confirmation,
+        authorization: str | None = Header(default=None),
+        x_request_id: str | None = Header(default=None),
+    ) -> dict:
         user = confirmer(authorization, ref)
         p = pending.take(ref, user.subject, body.sha256)
         decision_id = str(uuid.uuid4())
         if not p:
-            log("confirmation refused", level="warning", **{"decision.id": decision_id, "pending.ref": ref, "user.name": user.name, "event.outcome": "failure"})
+            log("confirmation refused", level="warning", **{"event.action": "confirmation_refused", "request.id": x_request_id, "decision.result": "deny", "decision.layer": "confirmation", "decision.id": decision_id, "pending.ref": ref, "user.name": user.name, "event.outcome": "failure"})
             raise HTTPException(status_code=404, detail="no such pending call")
         started = time.monotonic()
         # Labels read since the call was parked count too: a confirmation never widens the flow.
@@ -265,6 +288,7 @@ def build_app(
             "policy decision",
             level="info" if allow else "warning",
             **{
+                "event.action": "policy_decision",
                 "request.id": p.request_id,
                 "decision.id": decision_id,
                 "user.name": user.name,
@@ -274,7 +298,8 @@ def build_app(
                 "session.labels": sorted(labels),
                 "tool.name": p.tool,
                 "tool.args": p.args,
-                "decision": "allow" if allow else "deny",
+                "decision.result": "allow" if allow else "deny",
+                "decision.layer": stop_layer(allow, False, reason),
                 "decision.reason": reason,
                 "decision.confirmed": True,
                 "pending.ref": p.ref,
