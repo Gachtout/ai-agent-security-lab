@@ -6,6 +6,7 @@
 #   4. no secret value in any container environment (ADR-0007)
 #   5. siem profile, when running (ADR-0008): Filebeat and the lab cannot reach each other,
 #      and Filebeat cannot write the logs it ships
+#   6. every defence switch is ON (ADR-0009): a lab left in audit mode must not pass
 # Usage: scripts/check-isolation.sh "<docker compose command>"
 set -uo pipefail
 
@@ -127,5 +128,13 @@ for cid in $($COMPOSE ps -a -q); do  # -a: stopped and one-off containers too
   done
 done
 [ $leaks -eq 0 ] && echo "PASS  no secret value in any container environment (except the keycloak and kibana exemptions)"
+
+# 6. Defence switches, as the PEP itself reports them (not as .env says they are).
+mode=$($COMPOSE exec -T pep python -c 'import json,urllib.request; print(json.dumps(json.load(urllib.request.urlopen("http://127.0.0.1:8000/ready", timeout=8)).get("defense")))' 2>/dev/null)
+if [ "$mode" = '{"enforce": true, "flow_control": true}' ]; then
+  echo "PASS  pep enforces the policy and the flow rule"
+else
+  echo "FAIL  pep defence switches are not all on: ${mode:-unreadable} (PEP_ENFORCE / PEP_FLOW_CONTROL in .env)"; fail=1
+fi
 
 exit $fail

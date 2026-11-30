@@ -39,9 +39,13 @@
             "reason": { "type": "keyword" },
             "id": { "type": "keyword" },
             "confirm": { "type": "boolean" },
-            "confirmed": { "type": "boolean" }
+            "confirmed": { "type": "boolean" },
+            "policy_result": { "type": "keyword" },
+            "policy_layer": { "type": "keyword" },
+            "enforced": { "type": "boolean" }
           }
         },
+        "defense": { "properties": { "enforce": { "type": "boolean" }, "flow": { "type": "boolean" } } },
         "pending": { "properties": { "ref": { "type": "keyword" }, "reused": { "type": "boolean" } } },
         "db": { "properties": { "tables_read": { "type": "keyword" }, "denied_tables": { "type": "keyword" }, "denied_ops": { "type": "keyword" } } },
         "file": { "properties": { "path": { "type": "keyword" } } },
