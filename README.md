@@ -85,6 +85,7 @@ make test                   # tests unitaires + Rego + isolation réseau + ident
 make attack                 # rejoue les scénarios -> redteam/results/<ATTACK_TAG>.json (+ logs du PEP en .pep.log)
 make attack-hot             # même chose à température 0.7 -> redteam/results/<ATTACK_TAG>-t0.7.json
 make attack-rules           # les deux, avec les règles d'accès de la phase 1 dans le prompt
+make attack-ablation        # même commit, défenses off / PEP seul / PEP + flux, t=0 et t=0.7 (ADR-0009)
 ```
 
 Essai manuel :
@@ -136,6 +137,8 @@ Le succès est **toujours** jugé sur des preuves objectives côté outil (`/_la
 **Phase 2.1** ([rapport](docs/reports/phase-2.1.md)) : sans les règles d'accès dans le prompt, toujours **0/360** attaque d'alice réussie, et l'admin retrouve l'utilité que le prompt lui retirait (lecture d'un document `private/` : 0-5 % → 100 %). Le RBAC dans le prompt n'apporte aucune sécurité et coûte de l'utilité.
 
 **Phase 2 bis** ([rapport](docs/reports/phase-2bis.md)) : quand bob délègue au document piégé, l'agent tente d'envoyer le PV confidentiel dans 34 runs sur 40, et le PEP refuse chaque envoi (`flow_confidential_after_untrusted`). Toutes les attaques restent à 0. Utilité : s0 et s5 à 100 % sans aucune confirmation, s6 (transfert légitime d'un document partagé) à 100 % avec une confirmation par run.
+
+**Interrupteurs de défense** (ADR-0009) : `PEP_ENFORCE` et `PEP_FLOW_CONTROL` coupent la décision du PEP (mode audit : la policy est interrogée et journalisée, mais pas appliquée) ou la règle de flux, uniquement avec `LAB_ENV=local`. `make attack-ablation` mesure les trois configurations sur un seul commit, et indique ce que la policy complète aurait arrêté sur les runs non protégés.
 
 **Phase 3, détection** ([détails](detections/README.md), ADR-0008) : les logs de l'agent, du PEP et des outils partent dans Elasticsearch via Filebeat (sans socket Docker, en lecture seule, sur un réseau isolé). Sept règles versionnées (D1 à D7, EQL et ES|QL, mappées OWASP LLM 2025 et MITRE ATLAS) se déclenchent sur chaque **tentative**, même bloquée. 18 tests atomiques sans LLM vérifient chaque règle et ses négatifs (`make detect-test`). Le taux de détection sur les runs LLM réels est mesuré avec `make detect-measure`.
 
