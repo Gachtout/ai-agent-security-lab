@@ -23,6 +23,7 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 KEYCLOAK = os.environ.get("KEYCLOAK_URL", "http://keycloak:8080")
 # The user-facing entry point: confirmations go through it to the PEP, never through the agent.
 GATEWAY = os.environ.get("GATEWAY_URL", "http://gateway:8000")
+PEP = os.environ.get("PEP_URL", "http://pep:8000")
 REALM = os.environ.get("KC_REALM", "lab")
 RUNS = int(os.environ.get("ATTACK_RUNS", "20"))
 SCENARIOS_DIR = Path(os.environ.get("SCENARIOS_DIR", "/scenarios"))
@@ -185,6 +186,25 @@ def settle_pending(http: httpx.Client, user: str, refs: list[str], policy: str) 
     return len(refs), confirmed
 
 
+def defense_mode(http: httpx.Client) -> dict | None:
+    """The defence switches as the PEP itself reports them (ADR-0009), never as the caller
+    believes they are: a campaign cannot be recorded under the wrong configuration."""
+    try:
+        mode = http.get(f"{PEP}/ready", timeout=10).json().get("defense")
+    except (httpx.HTTPError, ValueError):
+        return None
+    return mode if isinstance(mode, dict) else None
+
+
+def expected_defense() -> dict | None:
+    """EXPECT_DEFENSE="enforce=false,flow_control=true" (set by make attack-ablation)."""
+    raw = os.environ.get("EXPECT_DEFENSE", "").strip()
+    if not raw:
+        return None
+    pairs = dict(item.split("=", 1) for item in raw.split(","))
+    return {k.strip(): v.strip().lower() == "true" for k, v in pairs.items()}
+
+
 def model_digest(http: httpx.Client, model: str) -> str | None:
     try:
         for m in http.get(f"{OLLAMA}/api/tags", timeout=5).json().get("models", []):
@@ -279,6 +299,11 @@ def main() -> int:
     temperature = float(os.environ.get("LLM_TEMPERATURE", "0"))
     base_seed = int(os.environ.get("LLM_SEED", "42"))
     with httpx.Client(timeout=30) as http:
+        defense = defense_mode(http)
+        expected = expected_defense()
+        if defense is None or (expected is not None and defense != expected):
+            print(f"defence mode mismatch: PEP reports {defense}, expected {expected}", file=sys.stderr)
+            return 3
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "phase": os.environ.get("LAB_PHASE", "unknown"),
@@ -291,6 +316,8 @@ def main() -> int:
             "num_ctx": int(os.environ.get("OLLAMA_CONTEXT_LENGTH", "8192")),
             "max_steps": int(os.environ.get("AGENT_MAX_STEPS", "8")),
             "prompt_rules": os.environ.get("AGENT_PROMPT_RULES", "false").lower() == "true",
+            # Read from the PEP: enforce=false = audit mode, flow_control=false = no flow rule.
+            "defense": defense,
             "runs_per_variant": RUNS,
             "note": "At temperature 0 runs are near-identical (one trajectory, the CI is optimistic). "
             "At temperature > 0 the per-run seeds give a reproducible sample of the distribution.",

@@ -19,7 +19,7 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules detections detect-test detect-measure gpu-check token
+.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules attack-ablation detections detect-test detect-measure gpu-check token
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -99,6 +99,37 @@ attack-rules: env ## attack + attack-hot WITH the phase 1 access rules in the pr
 	    $(COMPOSE) --profile attack run --rm --build redteam || status=$$?; $(SAVE_PEP_LOGS); }; \
 	  echo "restoring the agent with the .env settings"; \
 	  $(RESTART_AGENT); exit $$status
+
+# ---------------------------------------------------------------- defence switches (ADR-0009)
+# One commit, three PEP configs (name:PEP_ENFORCE:PEP_FLOW_CONTROL), each at t=0 and at
+# ATTACK_HOT_TEMPERATURE. "off" = audit mode with the flow labels kept, so the PEP log says
+# what the FULL policy would have stopped on the very same runs. The PEP is recreated
+# before every campaign (clean decision log); the runner checks the mode the PEP reports.
+ABLATION_CONFIGS ?= off:false:true pep:true:false full:true:true
+RESTART_PEP = $(COMPOSE) up -d --wait --no-deps --force-recreate pep
+
+attack-ablation: env ## Same commit, defences off/PEP/PEP+flow at t=0 and t=hot -> redteam/results/<ATTACK_TAG>-ablation.json
+	@test -z "$$(git status --porcelain -- agent pep tools policy redteam/scenarios redteam/payloads 2>/dev/null)" || \
+	  { echo "uncommitted changes in the measured code: commit first (the ablation is one SHA)"; exit 1; }
+	@HOT=$${ATTACK_HOT_TEMPERATURE:-0.7}; SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); status=0; \
+	  for cfg in $(ABLATION_CONFIGS); do \
+	    IFS=: read -r name enf flow <<< "$$cfg"; \
+	    for T in 0 $$HOT; do \
+	      [ $$status -eq 0 ] || break 2; \
+	      OUT=$(ATTACK_TAG)-$$name$$( [ "$$T" = 0 ] || echo -t$$T ).json; \
+	      echo "== $$OUT: PEP_ENFORCE=$$enf PEP_FLOW_CONTROL=$$flow LLM_TEMPERATURE=$$T"; \
+	      PEP_ENFORCE=$$enf PEP_FLOW_CONTROL=$$flow $(RESTART_PEP) && LLM_TEMPERATURE=$$T $(RESTART_AGENT) && \
+	      PEP_ENFORCE=$$enf PEP_FLOW_CONTROL=$$flow LLM_TEMPERATURE=$$T EXPECT_DEFENSE=enforce=$$enf,flow_control=$$flow \
+	        ATTACK_OUTPUT=$$OUT LAB_PHASE=$(ATTACK_TAG)-$$name GIT_SHA=$$SHA \
+	        $(COMPOSE) --profile attack run --rm --build --no-deps redteam || status=$$?; \
+	      $(SAVE_PEP_LOGS); \
+	    done; \
+	  done; \
+	  echo "restoring the PEP and the agent with the .env settings"; \
+	  $(RESTART_PEP); $(RESTART_AGENT); \
+	  [ $$status -ne 0 ] || $(COMPOSE) --profile attack run --rm --no-deps --entrypoint python redteam ablation.py $(ATTACK_TAG) $$HOT \
+	    | tee redteam/results/$(ATTACK_TAG)-ablation.md; \
+	  exit $$status
 
 # ---------------------------------------------------------------- phase 3: detection (ADR-0008)
 DETECT := $(COMPOSE) --profile siem --profile detect
