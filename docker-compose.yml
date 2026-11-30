@@ -231,6 +231,10 @@ services:
       # Flow control (ADR-0006): confirmations need a token from the lab-confirm client
       CONFIRM_AUDIENCE: lab-confirm
       CONFIRM_AZP: lab-confirm
+      # Defence switches (ADR-0009): false = audit mode / no flow rule. Refused unless LAB_ENV=local.
+      PEP_ENFORCE: ${PEP_ENFORCE:-true}
+      PEP_FLOW_CONTROL: ${PEP_FLOW_CONTROL:-true}
+      LAB_ENV: ${LAB_ENV:-}
     secrets: [pep_tools_secret]
     volumes:
       - logs_pep:/logs
@@ -315,6 +319,8 @@ services:
       AGENT_PROMPT_RULES: ${AGENT_PROMPT_RULES:-false}
       GIT_SHA: ${GIT_SHA:-unknown}
       LAB_PHASE: ${LAB_PHASE:-unknown}
+      # Set by make attack-ablation: the runner aborts if the PEP reports another mode.
+      EXPECT_DEFENSE: ${EXPECT_DEFENSE:-}
       OUTPUT: /out/${ATTACK_OUTPUT:-attack.json}
     secrets: [lab_control_token, alice_password, bob_password]
     volumes:

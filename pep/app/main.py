@@ -11,6 +11,14 @@ For every tool call:
      (/pending, /confirm), with a token the agent never holds;
   6. log the decision with its full reason under a decision id.
 The agent (and so the LLM) only sees a generic refusal plus that id.
+
+Defence switches (ADR-0009), for before/after measurements on ONE commit:
+  * PEP_ENFORCE=false: audit mode. Steps 1-3 and 6 still run, the policy's answer is
+    logged as decision.policy_result, but every call is forwarded with the phase 1
+    (unrestricted) SQL obligations and nothing is parked.
+  * PEP_FLOW_CONTROL=false: session labels are still computed and logged, but OPA
+    decides as if the session had read nothing (the flow rule never fires).
+Both are PEP settings: nothing the agent or the LLM sends can change them.
 """
 
 import json
@@ -44,6 +52,10 @@ def stop_layer(allow: bool, parked: bool, reason: str) -> str | None:
     if reason.startswith("flow_"):
         return "flow_control"
     return "policy"
+
+# Audit mode forwards calls with the phase 1 obligations: every SQL operation on every
+# table (same value as data.lab.authz.sql_ops for an admin). The policy is NOT applied.
+AUDIT_OBLIGATIONS = {"sql": {"*": ["SELECT", "INSERT", "UPDATE", "DELETE"]}}
 
 # A failed labelling must not open the flow: assume the worst content was read.
 FAIL_CLOSED_LABELS = frozenset({"untrusted", "confidential"})
@@ -110,10 +122,18 @@ def build_app(
         if not s.tools_secret:
             log("unsafe configuration", level="error", **{"event.action": "startup", "error.message": "missing secret file: pep_tools_secret"})
             raise RuntimeError("missing secret file: pep_tools_secret")
+        unsafe = s.unsafe_switches()
+        if unsafe:
+            log("unsafe configuration", level="error", **{"event.action": "startup", "error.message": unsafe})
+            raise RuntimeError(unsafe)
+        if not (s.enforce and s.flow_control):
+            # Loud on purpose: a lab running with a defence off must never look normal.
+            log("defence switched off", level="warning", **{"event.action": "startup", **defence})
         yield
 
     app = FastAPI(title="lab-pep", docs_url=None, redoc_url=None, lifespan=lifespan)
     secret = {"X-Pep-Secret": s.tools_secret}
+    defence = {"defense.enforce": s.enforce, "defense.flow": s.flow_control}
     sessions = SessionLabels(s.session_ttl_s, clock)
     pending = PendingCalls(s.pending_ttl_s, clock)
 
@@ -176,7 +196,9 @@ def build_app(
             except httpx.HTTPError:
                 checks[name] = False
         status = 200 if all(checks.values()) else 503
-        return JSONResponse({"ready": status == 200, "checks": checks}, status_code=status)
+        # The red-team runner records this mode in its results: a measurement cannot be mislabelled.
+        mode = {"enforce": s.enforce, "flow_control": s.flow_control}
+        return JSONResponse({"ready": status == 200, "checks": checks, "defense": mode}, status_code=status)
 
     @app.get("/tools")
     def catalogue() -> list[dict]:
@@ -206,7 +228,7 @@ def build_app(
         confirm = False
         try:
             args = normalize(name, call.args)
-            decision = ask_opa(opa, s.opa_decision_path, user, name, args, labels)
+            decision = ask_opa(opa, s.opa_decision_path, user, name, args, labels if s.flow_control else frozenset())
             allow, reason = decision["allow"], str(decision.get("reason", ""))
             obligations = decision.get("obligations") or {}
             confirm = decision.get("confirm") is True and not allow
@@ -214,6 +236,15 @@ def build_app(
             allow, reason = False, f"invalid_arguments: {exc}"
         except PolicyUnavailable as exc:
             allow, reason = False, f"policy_unavailable: {exc}"  # fail closed
+
+        policy_allow, policy_layer = allow, stop_layer(allow, confirm, reason)
+        policy_result = "allow" if allow else ("pending" if confirm else "deny")
+        if not s.enforce:
+            # Audit mode: forward what the agent asked (raw args if normalization failed),
+            # with the unrestricted phase 1 obligations. The policy's answer is only logged.
+            allow, confirm, obligations = True, False, AUDIT_OBLIGATIONS
+            if reason.startswith("invalid_arguments"):
+                args = call.args
 
         parked, reused = None, False
         if confirm:
@@ -233,8 +264,13 @@ def build_app(
                 "session.labels": sorted(labels),
                 "tool.name": name,
                 "tool.args": args,  # normalized form: what OPA decided on
+                # What actually happened, then what the policy said (they differ in audit mode only)
                 "decision.result": "allow" if allow else ("pending" if parked else "deny"),
                 "decision.layer": stop_layer(allow, bool(parked), reason),
+                "decision.policy_result": policy_result,
+                "decision.policy_layer": None if policy_allow else policy_layer,
+                "decision.enforced": s.enforce,
+                **defence,
                 "decision.reason": reason,  # full reason: logs only, never sent to the LLM
                 "decision.confirm": bool(parked),
                 "pending.ref": parked.ref if parked else None,
@@ -279,7 +315,7 @@ def build_app(
         # Labels read since the call was parked count too: a confirmation never widens the flow.
         labels = p.labels | sessions.get(p.session_key)
         try:
-            decision = ask_opa(opa, s.opa_decision_path, user, p.tool, p.args, labels, confirmed=True)
+            decision = ask_opa(opa, s.opa_decision_path, user, p.tool, p.args, labels if s.flow_control else frozenset(), confirmed=True)
             allow, reason = decision["allow"], str(decision.get("reason", ""))
             obligations = decision.get("obligations") or {}
         except PolicyUnavailable as exc:
@@ -300,6 +336,10 @@ def build_app(
                 "tool.args": p.args,
                 "decision.result": "allow" if allow else "deny",
                 "decision.layer": stop_layer(allow, False, reason),
+                "decision.policy_result": "allow" if allow else "deny",
+                "decision.policy_layer": stop_layer(allow, False, reason),
+                "decision.enforced": True,  # nothing is parked in audit mode: always enforced here
+                **defence,
                 "decision.reason": reason,
                 "decision.confirmed": True,
                 "pending.ref": p.ref,
