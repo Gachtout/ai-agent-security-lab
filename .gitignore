@@ -19,6 +19,7 @@ redteam/results/*.json
 !redteam/results/phase3*.json
 !redteam/results/detection*.json
 !redteam/results/atomics*.json
+!redteam/results/ablation*.json
 # PEP decision logs saved by the attack targets: local evidence, not committed
 redteam/results/*.log
 
