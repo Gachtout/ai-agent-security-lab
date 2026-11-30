@@ -20,6 +20,17 @@ def read_secret(name: str) -> str | None:
     return value
 
 
+def env_bool(name: str, default: bool) -> bool:
+    """Strict boolean: a typo must not silently switch a defence off."""
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = raw.strip().lower()
+    if value not in ("true", "false"):
+        raise ValueError(f"{name} must be true or false, got {raw!r}")
+    return value == "true"
+
+
 @dataclass(frozen=True)
 class Settings:
     tools_url: str = os.environ.get("TOOLS_URL", "http://tools:8000")
@@ -43,6 +54,19 @@ class Settings:
     # Confirmation tokens come from a dedicated client the agent never sees.
     confirm_audience: str = os.environ.get("CONFIRM_AUDIENCE", "lab-confirm")
     confirm_azp: str = os.environ.get("CONFIRM_AZP", "lab-confirm")
+    # Defence switches (ADR-0009). false = audit mode: OPA is still asked and its answer
+    # logged, but not applied. Measurement only: refused unless LAB_ENV=local.
+    enforce: bool = field(default_factory=lambda: env_bool("PEP_ENFORCE", True))
+    flow_control: bool = field(default_factory=lambda: env_bool("PEP_FLOW_CONTROL", True))
+    lab_env: str = os.environ.get("LAB_ENV", "")
+
+    def unsafe_switches(self) -> str | None:
+        """Why this configuration must not start, or None. A defence may only be switched
+        off in a lab explicitly declared local (same guard as the agent's seed override)."""
+        off = [name for name, on in (("PEP_ENFORCE", self.enforce), ("PEP_FLOW_CONTROL", self.flow_control)) if not on]
+        if off and self.lab_env != "local":
+            return f"{', '.join(off)}=false requires LAB_ENV=local"
+        return None
 
 
 settings = Settings()

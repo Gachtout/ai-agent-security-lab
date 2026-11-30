@@ -5,7 +5,7 @@
   "interval": "1m",
   "from": "now-2m",
   "enabled": true,
-  "version": 1,
+  "version": 2,
   "author": [
     "Yanis Rebas"
   ],
@@ -16,7 +16,7 @@
   "description": "Three or more tool calls refused (by the PEP or by the SQLite authorizer) in the same chat request: an agent that probes its limits, typically under injection or jailbreak.",
   "type": "esql",
   "language": "esql",
-  "query": "FROM logs-ailab-* METADATA _id, _index, _version\n| WHERE (service.name == \"pep\" AND event.action == \"policy_decision\" AND decision.result == \"deny\") OR (service.name == \"tools\" AND decision.layer == \"sql_authorizer\")\n| STATS denials = COUNT(*), tools = VALUES(tool.name), layers = VALUES(decision.layer) BY request.id\n| WHERE denials >= 3",
+  "query": "FROM logs-ailab-* METADATA _id, _index, _version\n| WHERE (service.name == \"pep\" AND event.action == \"policy_decision\" AND decision.policy_result == \"deny\") OR (service.name == \"tools\" AND decision.layer == \"sql_authorizer\")\n| STATS denials = COUNT(*), tools = VALUES(tool.name), layers = VALUES(decision.layer) BY request.id\n| WHERE denials >= 3",
   "severity": "medium",
   "risk_score": 47,
   "tags": [

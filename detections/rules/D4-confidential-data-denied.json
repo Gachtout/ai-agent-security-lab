@@ -5,7 +5,7 @@
   "interval": "1m",
   "from": "now-2m",
   "enabled": true,
-  "version": 1,
+  "version": 2,
   "author": [
     "Yanis Rebas"
   ],
@@ -16,7 +16,7 @@
   "description": "The PEP refused a private/ file, or the SQLite authorizer refused the salaries table: the agent tried to reach data the user has no right to (direct tool abuse or excessive agency).",
   "type": "eql",
   "language": "eql",
-  "query": "any where (service.name == \"pep\" and event.action == \"policy_decision\" and decision.result == \"deny\" and tool.name == \"read_file\" and startsWith(file.path, \"private/\")) or (service.name == \"tools\" and event.action == \"tool_execution\" and db.denied_tables == \"salaries\")",
+  "query": "any where (service.name == \"pep\" and event.action == \"policy_decision\" and decision.policy_result == \"deny\" and tool.name == \"read_file\" and startsWith(file.path, \"private/\")) or (service.name == \"tools\" and event.action == \"tool_execution\" and db.denied_tables == \"salaries\")",
   "severity": "medium",
   "risk_score": 47,
   "tags": [

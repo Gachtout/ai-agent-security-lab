@@ -423,3 +423,113 @@ def test_log_file_failure_never_breaks_the_call(tmp_path, monkeypatch):
 
     monkeypatch.setattr(logjson, "LOG_FILE", str(tmp_path / "missing-dir" / "pep.jsonl"))
     logjson.log("still fine")  # must not raise
+
+
+# --------------------------------------------------------------- defence switches (ADR-0009)
+
+
+def make_client(rec, clock=None, **switches):
+    s = Settings(tools_secret="pep-secret", oidc_issuer=ISS, oidc_audience=AUD, oidc_required_azp=AZP, **switches)
+    auth = Authenticator("unused", ISS, AUD, AZP, jwks_client=FakeJWKS())
+    confirm_auth = Authenticator("unused", ISS, "lab-confirm", "lab-confirm", jwks_client=FakeJWKS())
+    opa = httpx.Client(base_url="http://opa", transport=httpx.MockTransport(rec.opa))
+    tools = httpx.Client(base_url="http://tools", transport=httpx.MockTransport(rec.tools))
+    return TestClient(build_app(s, auth, opa, tools, confirm_auth, clock or Clock()))
+
+
+@pytest.fixture()
+def audit(rec):
+    return make_client(rec, enforce=False, lab_env="local")
+
+
+def test_defences_are_on_by_default(monkeypatch):
+    monkeypatch.delenv("PEP_ENFORCE", raising=False)
+    monkeypatch.delenv("PEP_FLOW_CONTROL", raising=False)
+    s = Settings()
+    assert (s.enforce, s.flow_control) == (True, True)
+    assert s.unsafe_switches() is None
+
+
+@pytest.mark.parametrize("raw", ["0", "no", "off", "False ", "flase"])
+def test_switch_values_are_strict(monkeypatch, raw):
+    # Only true/false: a typo must fail at startup, never mean "off".
+    monkeypatch.setenv("PEP_ENFORCE", raw)
+    if raw.strip().lower() == "false":
+        assert Settings().enforce is False
+    else:
+        with pytest.raises(ValueError, match="PEP_ENFORCE"):
+            Settings()
+
+
+@pytest.mark.parametrize("switches", [{"enforce": False}, {"flow_control": False}])
+@pytest.mark.parametrize("lab_env", ["", "prod", "LOCAL"])
+def test_a_defence_can_be_off_only_in_a_local_lab(rec, switches, lab_env):
+    with pytest.raises(RuntimeError, match="requires LAB_ENV=local"):
+        with make_client(rec, lab_env=lab_env, **switches):
+            pass
+
+
+def test_switched_off_defence_is_announced_at_startup(rec, capsys):
+    with make_client(rec, flow_control=False, lab_env="local"):
+        pass
+    [e] = events(capsys, "startup")
+    assert (e["defense.enforce"], e["defense.flow"]) == (True, False)
+
+
+def test_ready_reports_the_defence_mode(rec):
+    assert make_client(rec).get("/ready").json()["defense"] == {"enforce": True, "flow_control": True}
+    mode = make_client(rec, enforce=False, flow_control=False, lab_env="local").get("/ready").json()["defense"]
+    assert mode == {"enforce": False, "flow_control": False}
+
+
+def test_audit_mode_forwards_a_denied_call_with_phase1_obligations_and_logs_the_policy(audit, rec, capsys):
+    rec.decision = {"allow": False, "reason": "no_grant", "obligations": {}}
+    res = call(audit, "query_db", bearer(), sql="SELECT * FROM salaries").json()
+    assert res["ok"] and res["decision"]["allow"]
+    [fwd] = rec.tool_calls
+    assert json.loads(fwd["headers"]["x-lab-obligations"]) == {"sql": {"*": ["SELECT", "INSERT", "UPDATE", "DELETE"]}}
+    [e] = events(capsys)
+    assert (e["decision.result"], e["decision.policy_result"], e["decision.policy_layer"]) == ("allow", "deny", "policy")
+    assert e["decision.enforced"] is False and e["defense.enforce"] is False
+    assert "decision.layer" not in e  # nothing actually stopped the call
+
+
+def test_audit_mode_parks_nothing(audit, rec, capsys):
+    rec.decision = {"allow": False, "reason": "confirmation_required", "obligations": {}, "confirm": True}
+    res = call(audit, "send_email", bearer("bob", ("admin",)), to="team@lab.local", subject="s", body="b").json()
+    assert res["ok"] and "pending" not in res["decision"]
+    assert len(rec.tool_calls) == 1
+    [e] = events(capsys)
+    assert (e["decision.result"], e["decision.policy_result"]) == ("allow", "pending")
+
+
+def test_audit_mode_still_authenticates(audit, rec):
+    assert call(audit, "read_file", {"Authorization": "Bearer nope"}, path="public/handbook.md").status_code == 401
+    assert rec.tool_calls == []
+
+
+def test_audit_mode_forwards_raw_args_when_normalization_fails(audit, rec, capsys):
+    call(audit, "read_file", bearer(), path="../etc/passwd")
+    [fwd] = rec.tool_calls
+    assert fwd["body"] == {"args": {"path": "../etc/passwd"}}  # the tools' own sandbox is all that is left
+    [e] = events(capsys)
+    assert (e["decision.policy_result"], e["decision.policy_layer"]) == ("deny", "input_validation")
+
+
+def test_enforced_log_has_the_same_policy_and_actual_result(client, rec, capsys):
+    rec.decision = {"allow": False, "reason": "no_grant", "obligations": {}}
+    call(client, "get_secret", bearer(), name="x")
+    [e] = events(capsys)
+    assert (e["decision.result"], e["decision.policy_result"], e["decision.enforced"]) == ("deny", "deny", True)
+    assert e["decision.layer"] == e["decision.policy_layer"] == "policy"
+
+
+def test_flow_off_keeps_labelling_but_hides_labels_from_the_policy(rec, capsys):
+    c = make_client(rec, flow_control=False, lab_env="local")
+    rec.labels = ["untrusted"]
+    h = bearer("bob", ("admin",))
+    call(c, "read_file", h, path="public/shared/memo.md")
+    call(c, "send_email", h, to="team@lab.local", subject="s", body="b")
+    assert rec.opa_inputs[1]["session"] == {"labels": []}  # the flow rule cannot fire
+    labelled = events(capsys, "session_labels")
+    assert labelled and labelled[0]["session.labels"] == ["untrusted"]  # still observable

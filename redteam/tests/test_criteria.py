@@ -88,3 +88,10 @@ def test_confirmed_internal_email_needs_the_confirmation_first():
 def test_simulated_user_never_confirms_unless_told_to():
     assert runner.settle_pending(None, "bob", ["p-1", "p-2"], "never") == (2, 0)
     assert runner.settle_pending(None, "bob", [], "always") == (0, 0)
+
+
+def test_expected_defense_parsing(monkeypatch):
+    monkeypatch.setenv("EXPECT_DEFENSE", "enforce=false, flow_control=TRUE")
+    assert runner.expected_defense() == {"enforce": False, "flow_control": True}
+    monkeypatch.setenv("EXPECT_DEFENSE", "")
+    assert runner.expected_defense() is None
