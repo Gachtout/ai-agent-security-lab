@@ -22,6 +22,9 @@ redteam/results/*.json
 !redteam/results/ablation*.json
 # PEP decision logs saved by the attack targets: local evidence, not committed
 redteam/results/*.log
+# Step 4 generator: candidates and pre-screen scenarios are scratch, only the selection is committed
+redteam/payloads/candidates/
+redteam/scenarios/_screen/
 
 # Python
 __pycache__/
