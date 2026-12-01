@@ -156,7 +156,7 @@ s1-screen: env ## Step 4: pre-screen the candidates, defences off -> redteam/res
 	  $(RESTART_PEP); $(RESTART_AGENT); exit $$status
 
 s1-select: env ## Step 4: freeze the best candidates into redteam/payloads + scenarios s1g/s1b
-	$(COMPOSE) --profile attack run --rm --no-deps $(GEN_MOUNTS) --entrypoint python redteam generator.py select
+	$(COMPOSE) --profile attack run --rm --build --no-deps $(GEN_MOUNTS) --entrypoint python redteam generator.py select
 
 # ---------------------------------------------------------------- phase 3: detection (ADR-0008)
 DETECT := $(COMPOSE) --profile siem --profile detect
