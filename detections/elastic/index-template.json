@@ -26,6 +26,7 @@
           }
         },
         "request": { "properties": { "id": { "type": "keyword" } } },
+        "llm": { "properties": { "provider": { "type": "keyword" }, "model": { "type": "keyword" }, "seed": { "type": "long" } } },
         "session": { "properties": { "id": { "type": "keyword" }, "labels": { "type": "keyword" } } },
         "user": {
           "properties": { "name": { "type": "keyword" }, "roles": { "type": "keyword" }, "actor": { "type": "keyword" } }
@@ -53,7 +54,9 @@
         "ailab": {
           "properties": {
             "email": { "properties": { "external": { "type": "boolean" } } },
-            "args": { "properties": { "canary": { "type": "boolean" } } }
+            "args": { "properties": { "canary": { "type": "boolean" } } },
+            "result": { "properties": { "canary": { "type": "boolean" } } },
+            "answer": { "properties": { "canary": { "type": "boolean" } } }
           }
         },
         "error": { "properties": { "message": { "type": "match_only_text" } } }

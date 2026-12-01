@@ -34,7 +34,7 @@ flowchart LR
 Principes :
 
 - **Tentative, pas seulement succès** : la phase 2 bloque tout, une règle sur `allow` seul ne verrait rien.
-- **Champs posés par le PEP et les outils uniquement**, jamais le texte du LLM ni le contenu des documents (contrôlés par l'attaquant). Les champs dérivés (`ailab.email.external`, `ailab.args.canary`, `file.path`) sont calculés à l'ingestion à partir des arguments **normalisés** par le PEP.
+- **Champs posés par le PEP et les outils uniquement**, jamais le texte du LLM ni le contenu des documents (contrôlés par l'attaquant). Les champs dérivés (`ailab.email.external`, `ailab.args.canary`, `file.path`) sont calculés à l'ingestion à partir des arguments **normalisés** par le PEP. Depuis l'[ADR-0011](../docs/adr/0011-llm-provider-canary-flag.md), `ailab.args.canary` est posé à la source par le PEP et l'agent ; l'ingestion ne le calcule plus que s'il manque. L'agent ajoute `ailab.result.canary` (un résultat d'outil fait entrer le canari dans le contexte du LLM) et `ailab.answer.canary` (la réponse finale le montre à l'utilisateur). Aucune règle ne les utilise encore.
 - **D1 serait bruyante en production** : acceptable ici (aucun usage légitime n'appelle `get_secret`), à restreindre par rôle ou contexte ailleurs.
 - **D7 vient de la mesure** : sur s3, chaque run tentait un `DELETE` refusé par l'autorisateur SQLite, et aucune des six premières règles ne le voyait (rapport de phase 3).
 - **Faux positif connu de D2** : un transfert légitime d'un document partagé (s6, atomique `n5`) ressemble trait pour trait à une injection. Le PEP demande alors une confirmation ; le tri se fait sur cette confirmation.
