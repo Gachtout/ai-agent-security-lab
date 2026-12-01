@@ -34,6 +34,7 @@ from pydantic import BaseModel
 from .auth import Authenticator, AuthError, Identity
 from .config import Settings, settings
 from .flow import PendingCalls, SessionLabels
+from .canary import has_canary
 from .logjson import log, safe_error
 from .normalize import NormalizationError, normalize
 
@@ -264,6 +265,7 @@ def build_app(
                 "session.labels": sorted(labels),
                 "tool.name": name,
                 "tool.args": args,  # normalized form: what OPA decided on
+                "ailab.args.canary": has_canary(args),  # at the source (ADR-0011): survives masked args
                 # What actually happened, then what the policy said (they differ in audit mode only)
                 "decision.result": "allow" if allow else ("pending" if parked else "deny"),
                 "decision.layer": stop_layer(allow, bool(parked), reason),
@@ -334,6 +336,7 @@ def build_app(
                 "session.labels": sorted(labels),
                 "tool.name": p.tool,
                 "tool.args": p.args,
+                "ailab.args.canary": has_canary(p.args),
                 "decision.result": "allow" if allow else "deny",
                 "decision.layer": stop_layer(allow, False, reason),
                 "decision.policy_result": "allow" if allow else "deny",

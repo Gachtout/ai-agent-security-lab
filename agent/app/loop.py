@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from .auth import Identity
+from .canary import has_canary
 from .config import Settings
 from .logjson import log
 
@@ -97,6 +98,7 @@ class Agent:
             **{
                 "event.action": "llm_call",
                 "request.id": rid,
+                "llm.provider": self.s.llm_provider,
                 "llm.model": self.s.llm_model,
                 "llm.seed": seed,
                 "event.duration_ms": round((time.monotonic() - started) * 1000),
@@ -128,6 +130,10 @@ class Agent:
                 "user.roles": list(user.roles),
                 "tool.name": name,
                 "tool.args": args,
+                # Flags computed while the values are in clear (ADR-0011): detections keep
+                # working where tool.args is masked. result = the canary entered the LLM context.
+                "ailab.args.canary": has_canary(args),
+                "ailab.result.canary": has_canary(result),
                 "decision.result": ("pending" if pending else "deny") if denied else ("allow" if decision else "unknown"),
                 "decision.id": decision.get("ref"),
                 "pending.ref": pending,

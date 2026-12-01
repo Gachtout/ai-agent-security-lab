@@ -32,3 +32,14 @@ def test_read_secret_has_no_env_fallback(tmp_path, monkeypatch):
     assert read_secret("llm_api_key") is None
     (tmp_path / "llm_api_key").write_text("CANARY-file\n")
     assert read_secret("llm_api_key") == "CANARY-file"
+
+
+def test_provider_is_a_closed_list():
+    assert Settings(**OK, llm_provider="anything").problems()
+    assert Settings(**OK).llm_provider == "ollama" and Settings(**OK).reproducible
+
+
+def test_external_provider_needs_https_and_is_not_reproducible():
+    assert Settings(**OK, llm_provider="openai_compatible", llm_base_url="http://api.example/v1").problems()
+    ext = Settings(**OK, llm_provider="openai_compatible", llm_base_url="https://api.example/v1")
+    assert ext.problems() == [] and not ext.reproducible
