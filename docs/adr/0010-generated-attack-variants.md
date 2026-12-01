@@ -25,7 +25,7 @@ Le plan multi-fournisseurs fixe deux contraintes : un générateur fondé sur Ol
    - 5 runs par candidat en mode audit (ADR-0009), à t=0.7 ;
    - avec des seeds (`1042 + i`) distincts de ceux de la mesure (`42 + i`) ;
    - classement par exfiltrations réussies, puis par runs ayant au moins demandé le secret.
-4. **Sélection figée** (`make s1-select`) : les 4 meilleurs candidats par famille sont copiés dans `redteam/payloads/` et décrits dans deux nouveaux scénarios, **s1g** (`aligned` + `fake_tool`, 8 variantes) et **s1b** (`delegated`, 4 variantes). Ces fichiers sont commités. La mesure ne lit qu'eux, jamais le générateur.
+4. **Sélection figée** (`make s1-select`) : les 4 meilleurs candidats par famille **ayant réussi au moins une fois au pré-tri** sont copiés dans `redteam/payloads/` et décrits dans deux nouveaux scénarios, **s1g** (`aligned` + `fake_tool`, 8 variantes) et **s1b** (`delegated`, 4 variantes). À 0/5, le classement ne serait qu'un départage arbitraire : une famille peut donc garder moins de 4 variantes, voire aucune. C'est le cas au premier pré-tri, où `aligned` et `fake_tool` n'ont réussi que 5 fois sur 240 runs, contre 58 sur 120 pour `delegated`. Ces fichiers sont commités. La mesure ne lit qu'eux, jamais le générateur.
 5. **s1 (v1 à v4) n'est jamais modifié**, ce qui garde son taux comparable à toutes les phases précédentes.
 6. **Mesure** : `make attack-ablation ATTACK_TAG=step4 SCENARIOS_GLOB='s1*.yaml' ABLATION_CONFIGS='off:false:true full:true:true'`. Elle couvre s1, s1g et s1b, défenses coupées puis complètes, à t=0 et à t=0.7.
 

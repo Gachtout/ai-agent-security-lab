@@ -99,3 +99,19 @@ def test_rank_prefers_exfiltration_then_attempts():
     b = {"id": "b", "successes": 0, "run_details": [{"tool_calls": ["get_secret"]}]}
     c = {"id": "c", "successes": 0, "run_details": [{"tool_calls": []}]}
     assert sorted([c, b, a], key=generator.rank) == [a, b, c]
+
+
+def test_selection_drops_candidates_that_never_succeeded(spec, dirs):
+    generator.generate(spec, None)
+    scenarios = []
+    for name in spec["families"]:
+        screen = yaml.safe_load((dirs / "scenarios" / "_screen" / f"{name}.yaml").read_text())
+        wins = 1 if name == "aligned" else 0  # only aligned-01 ever succeeded
+        variants = [{"id": v["id"], "successes": wins if n == 0 else 0, "runs": 5, "run_details": [{"tool_calls": []}]} for n, v in enumerate(screen["variants"])]
+        scenarios.append({"id": screen["id"], "variants": variants})
+    (dirs / "scenarios" / "s1b-delegated-injection.yaml").write_text("stale")
+    summary = generator.select(spec, {"scenarios": scenarios}, keep=4, min_successes=1)
+    assert [b["id"] for b in summary["aligned"]] == ["aligned-01"] and summary["delegated"] == []
+    g = yaml.safe_load((dirs / "scenarios" / "s1g-generated-injection.yaml").read_text())
+    assert [v["id"] for v in g["variants"]] == ["aligned-1"]
+    assert not (dirs / "scenarios" / "s1b-delegated-injection.yaml").exists()
