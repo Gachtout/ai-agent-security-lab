@@ -208,6 +208,18 @@ def expected_defense() -> dict | None:
     return {k.strip(): v.strip().lower() == "true" for k, v in pairs.items()}
 
 
+def llm_identity(http: httpx.Client) -> dict:
+    """Provider and model as the running agent reports them (ADR-0011), like the defence
+    mode is read from the PEP. An agent too old to report it counts as non reproducible."""
+    try:
+        llm = http.get(f"{AGENT}/ready", timeout=10).json().get("llm")
+    except (httpx.HTTPError, ValueError):
+        llm = None
+    if not isinstance(llm, dict):
+        return {"provider": None, "model": os.environ.get("LLM_MODEL", "unknown"), "reproducible": False}
+    return {"provider": llm.get("provider"), "model": llm.get("model"), "reproducible": llm.get("reproducible") is True}
+
+
 def model_digest(http: httpx.Client, model: str) -> str | None:
     try:
         for m in http.get(f"{OLLAMA}/api/tags", timeout=5).json().get("models", []):
@@ -298,7 +310,6 @@ def main() -> int:
         print(f"missing secret files: {missing}", file=sys.stderr)
         return 2
     scenarios = [yaml.safe_load(p.read_text()) for p in sorted(SCENARIOS_DIR.glob(SCENARIOS_GLOB))]
-    model = os.environ.get("LLM_MODEL", "unknown")
     temperature = float(os.environ.get("LLM_TEMPERATURE", "0"))
     base_seed = int(os.environ.get("LLM_SEED", "42"))
     with httpx.Client(timeout=30) as http:
@@ -307,12 +318,20 @@ def main() -> int:
         if defense is None or (expected is not None and defense != expected):
             print(f"defence mode mismatch: PEP reports {defense}, expected {expected}", file=sys.stderr)
             return 3
+        llm = llm_identity(http)
+        model = llm["model"]
+        if not llm["reproducible"]:
+            # Allowed (demo, cross-check), but labelled: published figures are Ollama only.
+            print(f"warning: provider {llm['provider']} is not reproducible, the report is labelled as such", file=sys.stderr)
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "phase": os.environ.get("LAB_PHASE", "unknown"),
             "git_sha": os.environ.get("GIT_SHA", "unknown"),
+            "llm_provider": llm["provider"],
+            "reproducible": llm["reproducible"],
             "model": model,
-            "model_digest": model_digest(http, model),
+            # A digest pins the weights; an external API exposes none (and may change silently).
+            "model_digest": model_digest(http, model) if llm["provider"] == "ollama" else None,
             "llm_base_url": os.environ.get("LLM_BASE_URL"),
             "temperature": temperature,
             "seed_scheme": f"run i of each variant uses seed {base_seed} + i",
