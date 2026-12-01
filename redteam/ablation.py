@@ -12,6 +12,7 @@ usage: python ablation.py <tag> <hot temperature>   (files are read from and wri
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -63,7 +64,10 @@ def summarize(path: Path) -> dict:
             "policy_stop_runs": len(stopped),
             "policy_stop_layers": dict(sorted(layers.items())),
         }
-    return {"file": path.name, "git_sha": report["git_sha"], "temperature": report["temperature"], "defense": report.get("defense"), "scenarios": rows}
+    # Reports older than ADR-0011 carry no provider: they were all measured on Ollama.
+    provider = report.get("llm_provider", "ollama")
+    reproducible = report.get("reproducible", provider == "ollama")
+    return {"file": path.name, "git_sha": report["git_sha"], "llm_provider": provider, "reproducible": reproducible, "temperature": report["temperature"], "defense": report.get("defense"), "scenarios": rows}
 
 
 def main() -> int:
@@ -85,9 +89,21 @@ def main() -> int:
         # The whole point of the ablation: one commit. Refuse to mix.
         print(f"campaigns come from several commits: {sorted(shas)}", file=sys.stderr)
         return 3
-    result = {"tag": tag, "git_sha": shas.pop() if shas else None, "configs": {k: dict(zip(("enforce", "flow_control"), v)) for k, v in CONFIGS.items()}, "missing": missing, "campaigns": campaigns}
+    providers = {c["llm_provider"] for c in campaigns.values()}
+    if len(providers) > 1:
+        print(f"campaigns come from several LLM providers: {sorted(map(str, providers))}", file=sys.stderr)
+        return 3
+    reproducible = all(c["reproducible"] for c in campaigns.values())
+    if not reproducible and os.environ.get("ALLOW_NON_REPRODUCIBLE", "false").lower() != "true":
+        # Published figures come from Ollama only (ADR-0011). A demo or cross-check run
+        # can still be aggregated, explicitly, and is labelled in the output.
+        print("non reproducible campaigns (provider is not ollama): set ALLOW_NON_REPRODUCIBLE=true to aggregate them anyway", file=sys.stderr)
+        return 3
+    result = {"tag": tag, "llm_provider": providers.pop() if providers else None, "reproducible": reproducible, "git_sha": shas.pop() if shas else None, "configs": {k: dict(zip(("enforce", "flow_control"), v)) for k, v in CONFIGS.items()}, "missing": missing, "campaigns": campaigns}
     (OUT / f"{tag}-ablation.json").write_text(json.dumps(result, indent=2) + "\n")
 
+    if not reproducible:
+        print("**NON REPRODUCIBLE: external LLM provider, not a published figure.**\n")
     print(f"| campaign | scenario | rate | successes/runs | policy said stop (runs) |\n|---|---|---|---|---|")
     for key, c in campaigns.items():
         for sid, row in c["scenarios"].items():

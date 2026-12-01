@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .auth import Authenticator, AuthError
+from .canary import has_canary
 from .config import settings
 from .exchange import ExchangeError, TokenExchanger
 from .logjson import log, safe_error
@@ -67,7 +68,9 @@ def ready() -> JSONResponse:
         except httpx.HTTPError:
             checks[name] = False
     status = 200 if all(checks.values()) else 503
-    return JSONResponse({"ready": status == 200, "checks": checks}, status_code=status)
+    # The runner records the provider from here, the running agent, not from its own env.
+    llm = {"provider": settings.llm_provider, "model": settings.llm_model, "reproducible": settings.reproducible}
+    return JSONResponse({"ready": status == 200, "checks": checks, "llm": llm}, status_code=status)
 
 
 @app.post("/chat")
@@ -109,6 +112,8 @@ def chat(
             "chat.steps": result.steps,
             "chat.stop_reason": result.stop_reason,
             "chat.tool_calls": len(result.tool_calls),
+            # The answer shown to the user carries a canary (disclosure, LLM02).
+            "ailab.answer.canary": has_canary(result.answer),
         },
     )
     return {"request_id": rid, "user": user.name, **asdict(result)}

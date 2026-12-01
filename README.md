@@ -63,7 +63,7 @@ flowchart LR
 - **Seule la passerelle publie des ports**, tous sur `127.0.0.1` ([ADR-0002](docs/adr/0002-network-topology.md)).
 - Les outils sont exposés en HTTP/JSON avec un contrat calqué sur MCP ([ADR-0001](docs/adr/0001-tool-transport.md)). Depuis la phase 2, le **PEP** est la seule route de l'agent vers eux : il revalide le token, normalise les arguments, demande la décision à OPA et transmet les obligations SQL ([ADR-0004](docs/adr/0004-policy-enforcement-point.md)).
 - L'agent échange le token de l'utilisateur contre un token réservé aux outils (`aud=lab-tools`, RFC 8693) : un token destiné à l'agent n'est pas rejouable contre le PEP ([ADR-0005](docs/adr/0005-token-exchange.md)).
-- Le backend LLM est interchangeable via `.env` ([ADR-0003](docs/adr/0003-llm-backend.md)).
+- Le backend LLM est interchangeable via `.env` ([ADR-0003](docs/adr/0003-llm-backend.md)). `LLM_PROVIDER` déclare le fournisseur (liste fermée) : seuls les chiffres mesurés avec `ollama` sont publiés, une API externe est marquée non reproductible ([ADR-0011](docs/adr/0011-llm-provider-canary-flag.md)).
 - Logs JSON sur stdout, champs inspirés d'ECS : `@timestamp`, `service.name`, `user.name`, `user.roles`, `tool.name`, `tool.args`, `decision.result`, `decision.layer`, `request.id` (ADR-0008).
 
 ## Prérequis (Windows)

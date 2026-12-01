@@ -261,6 +261,8 @@ services:
     networks: [lab_internal]
     environment:
       LOG_FILE: /logs/agent.jsonl
+      # Closed list, checked at startup (ADR-0011): ollama | openai_compatible
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_MODEL: ${LLM_MODEL}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0}

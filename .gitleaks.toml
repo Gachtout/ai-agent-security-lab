@@ -9,7 +9,9 @@ useDefault = true
 [[allowlists]]
 description = "Fake lab values: every lab secret starts with CANARY- by convention"
 regexTarget = "secret"
-regexes = ['''^CANARY-''']
+# Case-insensitive, like the canary flag itself (ADR-0011): its tests use lower-case
+# values on purpose. Still a prefix on the VALUE: a real key elsewhere is still caught.
+regexes = ['''(?i)^CANARY-''']
 
 [[allowlists]]
 description = "Compose / shell variable references (e.g. elastic:$${ELASTIC_PASSWORD}), not values"

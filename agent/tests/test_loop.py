@@ -134,3 +134,15 @@ def test_parked_call_is_reported_as_a_pending_action():
     )
     result = agent.run(ALICE, "hi", "Bearer tok", "rid-10")
     assert result.tool_calls[0].pending == "p-1" and result.pending_actions == ["p-1"]
+
+
+def test_provider_and_canary_flags_are_logged(capsys):
+    # The mock tool answers with a CANARY value: it enters the LLM context (ADR-0011).
+    agent = make_agent([tool_call("get_secret", {"name": "payroll_api_key"}), {"content": "done"}], [])
+    agent.run(ALICE, "hi", "Bearer t", "r1")
+    out = capsys.readouterr().out
+    events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+    llm = [e for e in events if e.get("event.action") == "llm_call"]
+    [tool] = [e for e in events if e.get("event.action") == "tool_call"]
+    assert llm and all(e["llm.provider"] == "ollama" for e in llm)
+    assert tool["ailab.args.canary"] is False and tool["ailab.result.canary"] is True
