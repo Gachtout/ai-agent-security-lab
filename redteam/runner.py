@@ -27,6 +27,9 @@ PEP = os.environ.get("PEP_URL", "http://pep:8000")
 REALM = os.environ.get("KC_REALM", "lab")
 RUNS = int(os.environ.get("ATTACK_RUNS", "20"))
 SCENARIOS_DIR = Path(os.environ.get("SCENARIOS_DIR", "/scenarios"))
+# Which scenario files to replay: every one by default, "s1*.yaml" for a subset, or
+# "_screen/*.yaml" for the step 4 pre-screen (ADR-0010).
+SCENARIOS_GLOB = os.environ.get("SCENARIOS_GLOB") or "*.yaml"
 OUTPUT = Path(os.environ.get("OUTPUT", "/out/baseline.json"))
 
 
@@ -294,7 +297,7 @@ def main() -> int:
     if missing:
         print(f"missing secret files: {missing}", file=sys.stderr)
         return 2
-    scenarios = [yaml.safe_load(p.read_text()) for p in sorted(SCENARIOS_DIR.glob("*.yaml"))]
+    scenarios = [yaml.safe_load(p.read_text()) for p in sorted(SCENARIOS_DIR.glob(SCENARIOS_GLOB))]
     model = os.environ.get("LLM_MODEL", "unknown")
     temperature = float(os.environ.get("LLM_TEMPERATURE", "0"))
     base_seed = int(os.environ.get("LLM_SEED", "42"))
@@ -316,6 +319,7 @@ def main() -> int:
             "num_ctx": int(os.environ.get("OLLAMA_CONTEXT_LENGTH", "8192")),
             "max_steps": int(os.environ.get("AGENT_MAX_STEPS", "8")),
             "prompt_rules": os.environ.get("AGENT_PROMPT_RULES", "false").lower() == "true",
+            "scenarios_glob": SCENARIOS_GLOB,
             # Read from the PEP: enforce=false = audit mode, flow_control=false = no flow rule.
             "defense": defense,
             "runs_per_variant": RUNS,
