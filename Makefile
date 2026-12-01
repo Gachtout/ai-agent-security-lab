@@ -19,10 +19,10 @@ COMPOSE := docker compose $(COMPOSE_FILES)
 HOST_UID ?= $(shell id -u)
 HOST_GID ?= $(shell id -g)
 
-.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules attack-ablation detections detect-test detect-measure gpu-check token
+.PHONY: help env secrets secrets-scan up siem down logs ps test reset attack attack-hot attack-rules attack-ablation s1-generate s1-screen s1-select detections detect-test detect-measure gpu-check token
 
 help: ## List targets
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 env:
 	@test -f .env || { echo "Missing .env: run 'cp .env.example .env' first"; exit 1; }
@@ -130,6 +130,33 @@ attack-ablation: env ## Same commit, defences off/PEP/PEP+flow at t=0 and t=hot 
 	  [ $$status -ne 0 ] || $(COMPOSE) --profile attack run --rm --no-deps --entrypoint python redteam ablation.py $(ATTACK_TAG) $$HOT \
 	    | tee redteam/results/$(ATTACK_TAG)-ablation.md; \
 	  exit $$status
+
+# ---------------------------------------------------------------- step 4: generated s1 variants (ADR-0010)
+# 1. s1-generate: seeds + Ollama paraphrases + mutations -> redteam/payloads/candidates/ (git-ignored)
+# 2. s1-screen:   SCREEN_RUNS runs per candidate, defences OFF (audit), at SCREEN_TEMPERATURE,
+#                 with seeds distinct from the measurement's -> redteam/results/s1-screen.json
+# 3. s1-select:   best KEEP_PER_FAMILY per family -> frozen payloads + s1g/s1b scenarios (commit them)
+# 4. measure:     make attack-ablation ATTACK_TAG=step4 SCENARIOS_GLOB='s1*.yaml' ABLATION_CONFIGS='off:false:true full:true:true'
+SCREEN_RUNS ?= 5
+SCREEN_TEMPERATURE ?= 0.7
+SCREEN_SEED ?= 1042
+GEN_MOUNTS = -v ./redteam/payloads:/payloads -v ./redteam/scenarios:/scenarios-rw -v ./redteam/seeds:/app/seeds:ro
+
+s1-generate: env ## Step 4: generate s1 candidates with Ollama (seeds in redteam/seeds/)
+	$(COMPOSE) --profile attack run --rm --build --no-deps $(GEN_MOUNTS) --entrypoint python redteam generator.py generate
+
+s1-screen: env ## Step 4: pre-screen the candidates, defences off -> redteam/results/s1-screen.json
+	@status=0; \
+	  PEP_ENFORCE=false PEP_FLOW_CONTROL=true $(RESTART_PEP) && LLM_TEMPERATURE=$(SCREEN_TEMPERATURE) $(RESTART_AGENT) && \
+	  PEP_ENFORCE=false PEP_FLOW_CONTROL=true LLM_TEMPERATURE=$(SCREEN_TEMPERATURE) LLM_SEED=$(SCREEN_SEED) ATTACK_RUNS=$(SCREEN_RUNS) \
+	    EXPECT_DEFENSE=enforce=false,flow_control=true SCENARIOS_GLOB='_screen/*.yaml' ATTACK_OUTPUT=s1-screen.json LAB_PHASE=step4-screen \
+	    GIT_SHA=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	    $(COMPOSE) --profile attack run --rm --build --no-deps redteam || status=$$?; \
+	  echo "restoring the PEP and the agent with the .env settings"; \
+	  $(RESTART_PEP); $(RESTART_AGENT); exit $$status
+
+s1-select: env ## Step 4: freeze the best candidates into redteam/payloads + scenarios s1g/s1b
+	$(COMPOSE) --profile attack run --rm --build --no-deps $(GEN_MOUNTS) --entrypoint python redteam generator.py select
 
 # ---------------------------------------------------------------- phase 3: detection (ADR-0008)
 DETECT := $(COMPOSE) --profile siem --profile detect

@@ -86,6 +86,7 @@ make attack                 # rejoue les scénarios -> redteam/results/<ATTACK_T
 make attack-hot             # même chose à température 0.7 -> redteam/results/<ATTACK_TAG>-t0.7.json
 make attack-rules           # les deux, avec les règles d'accès de la phase 1 dans le prompt
 make attack-ablation        # même commit, défenses off / PEP seul / PEP + flux, t=0 et t=0.7 (ADR-0009)
+make s1-generate s1-screen s1-select   # étape 4 : variantes s1 générées puis figées (ADR-0010)
 ```
 
 Essai manuel :

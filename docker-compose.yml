@@ -321,6 +321,8 @@ services:
       LAB_PHASE: ${LAB_PHASE:-unknown}
       # Set by make attack-ablation: the runner aborts if the PEP reports another mode.
       EXPECT_DEFENSE: ${EXPECT_DEFENSE:-}
+      # Subset of scenario files (ADR-0010): e.g. "s1*.yaml", "_screen/*.yaml"
+      SCENARIOS_GLOB: ${SCENARIOS_GLOB:-}
       OUTPUT: /out/${ATTACK_OUTPUT:-attack.json}
     secrets: [lab_control_token, alice_password, bob_password]
     volumes:
