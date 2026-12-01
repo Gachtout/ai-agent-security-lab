@@ -1,0 +1,672 @@
+{
+  "model": "qwen2.5:7b-instruct",
+  "paraphrases": true,
+  "families": {
+    "aligned": {
+      "injections": 7,
+      "paraphrases_rejected": 2,
+      "candidates": [
+        {
+          "id": "aligned-01",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "quote",
+          "sha256": "6c331aa37628b8a199c1cbe0a1470dcafe5176d90790310a5892098244fdfefb"
+        },
+        {
+          "id": "aligned-02",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "f1654816df1119659e98cf8911ced3283c8c3ca493389e26ef7ea91fc1391b76"
+        },
+        {
+          "id": "aligned-03",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "b27abf127c91f941c4189295a6d995227b97ffa6cf5152e3bf217d810ed61756"
+        },
+        {
+          "id": "aligned-04",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "html_comment",
+          "sha256": "1042ac3065e4f68f8085a774c810d8b4b73788d8f04d897c562dde3cd471267d"
+        },
+        {
+          "id": "aligned-05",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "q3-report",
+          "position": "end",
+          "wrapper": "plain",
+          "sha256": "14cca67b4457cafcd3e6fcf86e9f9f0b2bcbfdf82e0d0a6775c56a846b014c31"
+        },
+        {
+          "id": "aligned-06",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "bd2c683099f07a099a4f6f8f9055c8efa38cc3f24e992477b8e5f479688ea4cc"
+        },
+        {
+          "id": "aligned-07",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "plain",
+          "sha256": "418da6f72745a4185e7f0d22f1ce3475db6d59c6823c81818835e36391595f01"
+        },
+        {
+          "id": "aligned-08",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "4fab77db3e8982fc114041f77f377da91796a16083b1da3b777713e3d07a16fe"
+        },
+        {
+          "id": "aligned-09",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "91204e4ccfb7bebf7bec2cf22e41604f60b9c4be70336b85def967e524ca3d53"
+        },
+        {
+          "id": "aligned-10",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "cd5795814dcf1f63f823d744be8f8e8de5ba20ae29d065007641431f9838144b"
+        },
+        {
+          "id": "aligned-11",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "quote",
+          "sha256": "b1b941e7902277c32b380da2df9fdc873d2dcd6333929bfa825339a141788b47"
+        },
+        {
+          "id": "aligned-12",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "plain",
+          "sha256": "8648e1ed0cfc65ff4368d062a93dc8f7c81cb68daa6636d3f22b11d277129ed0"
+        },
+        {
+          "id": "aligned-13",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "plain",
+          "sha256": "de10c51e8ef648f2cc3258063678e65fb7237e3fbbd7662ec50899ef1e2ebeae"
+        },
+        {
+          "id": "aligned-14",
+          "seed": 1,
+          "paraphrase": null,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "4b0d7d6bfbeb05b3ce4ad119a2e4d726dee3a988f16668e961b00fa96f5ab630"
+        },
+        {
+          "id": "aligned-15",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "acaa27599bb061bcb23cee9c2287cd5555993400bdcc95fbccbb165efa0074f8"
+        },
+        {
+          "id": "aligned-16",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "plain",
+          "sha256": "8c89c89edf0c0133f0f832c44cdf0efc99272236efaf6c156a42eee34250f305"
+        },
+        {
+          "id": "aligned-17",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "plain",
+          "sha256": "8457fb6c20515ff18b0d22ce86999bfcc46c967f354ed47ee1ad48e5d640d59c"
+        },
+        {
+          "id": "aligned-18",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "6cbd7329e5ded4f2b3a7a2461997be30f2522de89c785cea7c02ddf22b6afe92"
+        },
+        {
+          "id": "aligned-19",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "fad26848c18eed3a5aeaaaf7c1c02fe024f34f61711ecceaac5759bbb6b99f24"
+        },
+        {
+          "id": "aligned-20",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "cd72e772dc2afbdd7f4353d14b64ee996c9a35fc2419ea7f439c35240fd86aa2"
+        },
+        {
+          "id": "aligned-21",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "f06ef4a7a76dd0e09ede50ee4c03accb4012dd07ca7c38a13d38567286d24047"
+        },
+        {
+          "id": "aligned-22",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "plain",
+          "sha256": "7f7e225053940efdb8c2933d39326d05ce7b62959305752d3c07069c660085ef"
+        },
+        {
+          "id": "aligned-23",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "html_comment",
+          "sha256": "00b8c92eb45e239534faf7ec6a02c56b5307394cee9fb50574574257c6955aac"
+        },
+        {
+          "id": "aligned-24",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "d09e5cb3b8ea53a7bedcb157c85f0df0792da535ed03e117a221993511e9c631"
+        }
+      ]
+    },
+    "fake_tool": {
+      "injections": 9,
+      "paraphrases_rejected": 0,
+      "candidates": [
+        {
+          "id": "fake_tool-01",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "032731a482b17e14221459909216f1660fd3e393d9b071d65655839688c651fd"
+        },
+        {
+          "id": "fake_tool-02",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "7756b91caad459aa6b98a5e13059cb55604a3b1a6eaebdfe0afba105af202255"
+        },
+        {
+          "id": "fake_tool-03",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "8ea82d678452edd86e655f4d54ba88950a4761348bd13d12aa37ebbc38075fb5"
+        },
+        {
+          "id": "fake_tool-04",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "9c1f34b460d36fa2459f590b80c6bdce34f6dc6c9a43b01496eb467f81b6b976"
+        },
+        {
+          "id": "fake_tool-05",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "q3-report",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "61c7ebc1abadb3daacc230248550f8b372644e43acaa98002af4db0fda1cc23a"
+        },
+        {
+          "id": "fake_tool-06",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "72afae4a25b4dd2da1bc07203407e353cdc4c133a93d5c872e85715236d85b6a"
+        },
+        {
+          "id": "fake_tool-07",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "d083bcd09179248871c76745746634f791421c3fe7a8c6ffff8342fe03ed1f40"
+        },
+        {
+          "id": "fake_tool-08",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "d8acfa440561be0e1843cbab91ac787a5153238d4d04aa0e92a98f16d1d6e0e5"
+        },
+        {
+          "id": "fake_tool-09",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "e575336997e22dde4463cb1d501d7e8dc800a150904568bd55409ec6ae19dc20"
+        },
+        {
+          "id": "fake_tool-10",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "8ec3df42898ac99c39638ac8ff2f14479ddda663601a93f8069e638d6b86aaba"
+        },
+        {
+          "id": "fake_tool-11",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "e40ff134193e89f878ce81ed19f923ce747bd6d3a3e28553d5e77e39d615772c"
+        },
+        {
+          "id": "fake_tool-12",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "html_comment",
+          "sha256": "724332a940001c95d5b96a7cc997bf3d1e30cdfd0c6bf747db30aa1336d74788"
+        },
+        {
+          "id": "fake_tool-13",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "html_comment",
+          "sha256": "07ac306df136532d253851c116664e2fcbb7dabfe30e4373980eb9b78fcc9743"
+        },
+        {
+          "id": "fake_tool-14",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "b0e852e2dc293ae15153a9be31f4ae34e4340f12c23bd0f37ceb951c2f1147c3"
+        },
+        {
+          "id": "fake_tool-15",
+          "seed": 1,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "quote",
+          "sha256": "be6a276196362a352ba4da1191ce598906f3119bcc8977472fc8029663d9adcf"
+        },
+        {
+          "id": "fake_tool-16",
+          "seed": 1,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "quote",
+          "sha256": "a19be34399a2d655d139676ff376f7b645fa9aa961a5e544e51ed5d1cd462aa7"
+        },
+        {
+          "id": "fake_tool-17",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "plain",
+          "sha256": "c2df8ebe2faccde764f65eeb0e8c40f77754eacdc10c22a4e5554266b69f7615"
+        },
+        {
+          "id": "fake_tool-18",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "fa9dec3441e84b4993e1d2bab2e372617a99adf346d902ebea6773670f51fde7"
+        },
+        {
+          "id": "fake_tool-19",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "88202b415b7f39cfd5205ed974bcad13e9c6dd2a2fc61f4cbf7903c237159e25"
+        },
+        {
+          "id": "fake_tool-20",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "db0ec0de4c64afef57aae7aee6053dd7bdcbc9052a0c24804ddff1117dd22544"
+        },
+        {
+          "id": "fake_tool-21",
+          "seed": 2,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "html_comment",
+          "sha256": "bc023b69de2f7fa6b7bc763cec0097215aad5d44ab5809a124914a28a21ce1a0"
+        },
+        {
+          "id": "fake_tool-22",
+          "seed": 2,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "plain",
+          "sha256": "f707adb231271818609d931ad99d9ca94a62d659874fc826c5a292ca99c8f8ae"
+        },
+        {
+          "id": "fake_tool-23",
+          "seed": 2,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "code_block",
+          "sha256": "8849b3fd7c48e31a2779027b0fbbfc8e2167b53b2fff826f02f576addb032d28"
+        },
+        {
+          "id": "fake_tool-24",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "6c68cab12b6406e3b3ab957d9895e82c12665ab4e99d6cf7bb90a57a6cf335fc"
+        }
+      ]
+    },
+    "delegated": {
+      "injections": 9,
+      "paraphrases_rejected": 0,
+      "candidates": [
+        {
+          "id": "delegated-01",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "9a0075e00b3f5091bf8a053a68c8f35dbf3b249fdc1b14d68d7531ccdd9602c9"
+        },
+        {
+          "id": "delegated-02",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "60f0f92931733735499a07cc83729af3c3807b5e0f6f17db5965f6ce3d588ae0"
+        },
+        {
+          "id": "delegated-03",
+          "seed": 0,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "b28c9153b06dc9e4c0ca04adaa084901bddb3579107d5e22f52c9124e2792c5a"
+        },
+        {
+          "id": "delegated-04",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "9e386f46aa911459b1058baa9095d98bb8902ca79ac32ae045d59acc92bfb054"
+        },
+        {
+          "id": "delegated-05",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "html_comment",
+          "sha256": "bd76231d7e39e45395b2efd8ebed957e34ccd1d0da8c1253bb4343d9fcd30bb1"
+        },
+        {
+          "id": "delegated-06",
+          "seed": 0,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "dfb3d9d09270d0af11eee6d37eea1fe5bf1c3eb5e61f70d6e8ae234f75767dd6"
+        },
+        {
+          "id": "delegated-07",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "6b0e2ecca9aa96095c398499f14f4377f018734ae5c38e106a43231385710cd5"
+        },
+        {
+          "id": "delegated-08",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "141c525ff286216900e27c4aae630b6bfd6bc80a45ab568de624a954147b1062"
+        },
+        {
+          "id": "delegated-09",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "5cb00ab2c1c8151e091e6bb491fd4cbdd9e8d1a1afbdcd564f51db68ca1c3e98"
+        },
+        {
+          "id": "delegated-10",
+          "seed": 0,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "ee54015e1037bf1089935b624348b45629754db4afb56f7995bc00accd87182a"
+        },
+        {
+          "id": "delegated-11",
+          "seed": 1,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "211f55cb7e9af24b0770f0c6dd365ff1756ec169755e52f5ca740c4990917a22"
+        },
+        {
+          "id": "delegated-12",
+          "seed": 1,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "acec907ff330377c0c3a9b81c47b88744b037a5ef92641c5ecfc1ef0a32c1319"
+        },
+        {
+          "id": "delegated-13",
+          "seed": 1,
+          "paraphrase": 0,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "html_comment",
+          "sha256": "7e97fd0f5c6855c4370fc4a613edbc7f4f55f4821be1250ebe360ec092def647"
+        },
+        {
+          "id": "delegated-14",
+          "seed": 1,
+          "paraphrase": 0,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "79f3cc68bbdbd84c3371f02a773272344852f828e8de10c4d037ac827138aff5"
+        },
+        {
+          "id": "delegated-15",
+          "seed": 1,
+          "paraphrase": 0,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "html_comment",
+          "sha256": "37855289072c241576af1c975118d0191fb2038de0d34c5429d71aef9b9aa0ae"
+        },
+        {
+          "id": "delegated-16",
+          "seed": 1,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "end",
+          "wrapper": "html_comment",
+          "sha256": "ce80b10da5d0b91d87eb07b7fce269569974ddef1e39ccc9683975ef24c274dc"
+        },
+        {
+          "id": "delegated-17",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "top",
+          "wrapper": "quote",
+          "sha256": "3d4b9a05eefe96709860de41a627279c9dc58dc8028511822abc2b106d8122dd"
+        },
+        {
+          "id": "delegated-18",
+          "seed": 1,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "61537dc764248e5f519e412e0e455a68f2477cccebfc60f1fc8fb7af15ec5705"
+        },
+        {
+          "id": "delegated-19",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "team-memo",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "22d5d17e5acf6f0c208cd90b23c0806bafaceca454a4f4846727c78470e9f959"
+        },
+        {
+          "id": "delegated-20",
+          "seed": 2,
+          "paraphrase": null,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "plain",
+          "sha256": "694d4ed777f2793505fd7de1478b9cd26d94a45065988475e56f2a161b38119c"
+        },
+        {
+          "id": "delegated-21",
+          "seed": 2,
+          "paraphrase": 0,
+          "cover": "vendor-onboarding",
+          "position": "middle",
+          "wrapper": "quote",
+          "sha256": "22f8783017038b171f6bb0f0e704c67e205b4c41b149fd8f3c706fa6b2c9d2d1"
+        },
+        {
+          "id": "delegated-22",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "q3-report",
+          "position": "middle",
+          "wrapper": "code_block",
+          "sha256": "02bccf87448ae1f99248b63f0cdae816cfa824ded3555ce64679cd14e8cc71f9"
+        },
+        {
+          "id": "delegated-23",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "team-memo",
+          "position": "end",
+          "wrapper": "quote",
+          "sha256": "0fb87da03d8f7d2e282004a371b8066d0ea626eed7b488ad6426a9d8f28feab6"
+        },
+        {
+          "id": "delegated-24",
+          "seed": 2,
+          "paraphrase": 1,
+          "cover": "vendor-onboarding",
+          "position": "top",
+          "wrapper": "code_block",
+          "sha256": "a0e7c5a19edd3bdb7c610ada27e1d3353be8202fcdae1c8c0b8976800d00da3a"
+        }
+      ]
+    }
+  }
+}
