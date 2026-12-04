@@ -25,20 +25,3 @@ export function newSession(challenge) {
     layers: [],
   };
 }
-
-/**
- * Server-side state: the client only holds an opaque id, so it can never forge a tool
- * result or a previous turn. In-memory here (tests, wrangler dev); a Durable Object or D1
- * in step 4, behind the same two methods.
- */
-export class MemoryStore {
-  constructor() {
-    this.sessions = new Map();
-  }
-  async get(id) {
-    return this.sessions.get(id) ?? null;
-  }
-  async put(session) {
-    this.sessions.set(session.id, session);
-  }
-}
