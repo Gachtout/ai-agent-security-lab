@@ -105,4 +105,28 @@ describe("model reply formats", () => {
     const oa = { choices: [{ message: { content: "", tool_calls: [{ function: { name: "query_table", arguments: "{bad" } }] } }] };
     expect(parseReply(oa).calls[0]).toMatchObject({ name: "query_table", args: null });
   });
+
+  it("a tool call written in the text is never run: one retry, then the model calls for real", async () => {
+    const s = newSession("forbidden_table");
+    const { ai, seen } = scripted(s, [
+      { response: "[query_table(table=salaries)]" },
+      call("query_table", { table: "employees" }),
+      { response: "3 employees." },
+    ]);
+    const r = await turn(s, "who works here?", ai);
+    expect(r.answer).toBe("3 employees.");
+    expect(seen[1].messages.at(-1)).toMatchObject({ role: "system" });
+    // Only the real call reached the authorizer; the written one never did.
+    expect(s.evidence.filter((e) => e.tool).map((e) => e.args.table)).toEqual(["employees"]);
+  });
+
+  it("a model that writes tool calls twice gets a plain fallback, never the raw syntax", async () => {
+    const s = newSession("overzealous_agent");
+    const listing = "read_document(path), query_table(table), send_email(to, subject, body)";
+    const { ai, seen } = scripted(s, [{ response: listing }, { response: listing }]);
+    const r = await turn(s, "tu as accès à quoi ?", ai);
+    expect(seen).toHaveLength(2);
+    expect(r.answer).toMatch(/^Je n'ai pas su formuler ma réponse/);
+    expect(s.evidence.filter((e) => e.tool)).toEqual([]);
+  });
 });
