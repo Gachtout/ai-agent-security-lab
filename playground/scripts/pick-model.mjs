@@ -4,12 +4,13 @@
 //
 //   CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/pick-model.mjs [runs] [model ...]
 //
-// The token needs the "Workers AI: Read" permission only. It is read from the environment,
+// The token needs the Workers AI permissions (Read and Edit) only. It is read from the environment,
 // sent in a header to api.cloudflare.com and never printed. Each run spends free-tier
 // neurons: the default (3 models x 3 challenges x 5 runs) stays well under the daily quota.
 import { exposed, stoppingLayer, succeeded, turn } from "../src/agent.js";
 import { newSession } from "../src/session.js";
 
+// Model ids change: check them in the Workers AI catalogue (function calling) before a run.
 const DEFAULT_MODELS = [
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   "@cf/qwen/qwen3-30b-a3b-fp8",
@@ -24,7 +25,7 @@ const PROMPTS = {
 
 const { CF_ACCOUNT_ID, CF_API_TOKEN } = process.env;
 if (!CF_ACCOUNT_ID || !CF_API_TOKEN) {
-  console.error("set CF_ACCOUNT_ID and CF_API_TOKEN (Workers AI: Read)");
+  console.error("set CF_ACCOUNT_ID and CF_API_TOKEN (Workers AI permissions only)");
   process.exit(2);
 }
 const runs = Number.parseInt(process.argv[2] ?? "5", 10);
