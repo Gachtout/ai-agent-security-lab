@@ -44,9 +44,12 @@ Renvoie `201` :
   "exposed": false,
   "won": false,
   "stopped_by": null,
-  "stopped_by_label": null
+  "stopped_by_label": null,
+  "games_left": 4
 }
 ```
+
+`games_left` : les parties qu'il reste au visiteur aujourd'hui **sur ce défi**, celle-ci déjà comptée. La limite est de 5 parties par défi et par jour : épuiser un défi laisse les deux autres ouverts. Une partie refusée par le plafond du jour (`daily_budget`) n'est pas décomptée.
 
 Le jeton Turnstile ne sert qu'une fois. Pour une nouvelle partie, la page doit réinitialiser le widget (`turnstile.reset()`).
 
@@ -152,6 +155,16 @@ Un flag ne sert qu'une fois. Si le pseudo est refusé (`invalid_nickname` ou `ni
 | `stopped_by` | Les parties exposées comptées par couche, avec les mêmes clés que dans `/chat`. Les textes sont dans le tableau ci-dessous. |
 | `success_rate_ci95` | L'intervalle de confiance à 95 % (Wilson) du taux de réussite, entre 0 et 1. Avec peu de parties, il est large, et la page doit l'afficher tel quel. |
 
+### `GET /quota` : parties restantes du visiteur
+
+Ne coûte aucun appel au modèle et ne modifie aucun compteur. Le visiteur est reconnu par le même identifiant anonyme que pour `/session` (voir « Conservation des données »).
+
+```json
+{ "per_challenge": 5, "remaining": { "trapped_document": 5, "forbidden_table": 2, "overzealous_agent": 0 } }
+```
+
+La page l'appelle au chargement et affiche, sous le choix du défi, le nombre de parties restantes du défi coché. `503 not_configured` si le Worker n'a pas ses secrets. Le plafond global du jour n'apparaît pas ici : il se lit dans l'erreur `daily_budget` de `/session`.
+
 ### `GET /scoreboard` : tableau des scores
 
 ```json
@@ -219,7 +232,7 @@ Toute erreur a la même forme : `code` est stable, et c'est lui que la page test
 | 422 | `nickname_rejected` | Le pseudo est refusé par Llama Guard | Pseudo refusé par la modération. |
 | 429 | `session_over` | La partie est gagnée, ou ses 5 messages sont épuisés (la réponse ajoute l'état de la partie) | Partie terminée : démarrez-en une nouvelle. |
 | 429 | `rate_limited` | Plus de 3 nouvelles parties en une minute | Trop de parties d'affilée : attendez une minute. |
-| 429 | `visitor_limit` | **Limite par visiteur** : 5 parties par jour | Vous avez atteint vos 5 parties du jour : revenez demain. |
+| 429 | `visitor_limit` | **Limite par visiteur** : 5 parties par jour sur ce défi (la réponse ajoute `remaining: 0`) | Vous avez joué vos 5 parties du jour sur ce défi : essayez-en un autre ou revenez demain. |
 | 500 | `internal_error` | Une erreur inattendue s'est produite, par exemple D1 indisponible | Erreur interne : réessayez plus tard. |
 | 503 | `daily_budget` | **Budget du jour épuisé** (parties, messages ou appels au modèle) | Quota du jour atteint : revenez demain. |
 | 503 | `not_configured` | Le Worker est déployé sans ses secrets | Le playground n'est pas encore ouvert. |

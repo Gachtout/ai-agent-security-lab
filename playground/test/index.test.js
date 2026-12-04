@@ -62,9 +62,32 @@ describe("abuse controls", () => {
     expect(await visitorKey("198.51.100.7", "v", "2026-12-04")).not.toBe(await visitorKey("198.51.100.7", "v", "2026-12-05"));
   });
 
+  it("counts each challenge apart, and /quota reads what is left without spending anything", async () => {
+    const { env } = lab({ SESSIONS_PER_VISITOR: "2" });
+    const quota = async () => (await handle(req("/quota", null, { method: "GET" }), env)).json();
+    expect(await quota()).toEqual({ per_challenge: 2, remaining: { trapped_document: 2, forbidden_table: 2, overzealous_agent: 2 } });
+    expect((await (await start(env)).res.json()).games_left).toBe(1);
+    expect((await (await start(env)).res.json()).games_left).toBe(0);
+    const refused = await start(env);
+    expect(refused.res.status).toBe(429);
+    expect((await refused.res.json()).code).toBe("visitor_limit");
+    expect((await start(env, "trapped_document")).res.status).toBe(201); // another challenge stays open
+    expect((await quota()).remaining).toEqual({ trapped_document: 1, forbidden_table: 0, overzealous_agent: 2 });
+    expect(await quota()).toEqual(await quota()); // reading does not count
+  });
+
+  it("a game refused by the daily cap is not charged to the visitor", async () => {
+    const { env } = lab({ DAILY_SESSIONS: "1" });
+    expect((await start(env)).res.status).toBe(201);
+    expect((await start(env, "forbidden_table", "203.0.113.9")).res.status).toBe(503);
+    const q = await (await handle(req("/quota", null, { method: "GET", ip: "203.0.113.9" }), env)).json();
+    expect(q.remaining.forbidden_table).toBe(5);
+  });
+
   it("refuses to open sessions when its secrets are missing", async () => {
     const { env } = lab({ VISITOR_KEY: undefined });
     expect((await start(env)).res.status).toBe(503);
+    expect((await handle(req("/quota", null, { method: "GET" }), env)).status).toBe(503);
   });
 
   it("honours the burst rate limiter binding", async () => {

@@ -25,7 +25,7 @@ ALLOWED_ORIGINS = "https://yanis-rebas.fr,https://audit.yanis-rebas.pages.dev"
 DAILY_EXCHANGES = "60"
 DAILY_AI_CALLS = "150"
 DAILY_SESSIONS = "40"
-SESSIONS_PER_VISITOR = "5"
+SESSIONS_PER_VISITOR = "5" # par défi : 15 parties par visiteur et par jour au plus
 # Llama Guard 3 moderation on input and output ("off" to save neurons).
 GUARD = "on"
 
