@@ -3,10 +3,10 @@
 // first: past the cap, nothing is sent, so the free tier cannot be exceeded.
 import { unsafe, turnstileOk, visitorKey } from "./abuse.js";
 import { exposed, MAX_MESSAGE_CHARS, MAX_TOKENS, stoppingLayer, succeeded, turn } from "./agent.js";
-import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, release, remaining, reserve, scoreboard, stats, today } from "./db.js";
+import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, release, remaining, reserve, usage, scoreboard, stats, today } from "./db.js";
 import { CHALLENGES, MAX_TURNS, newSession } from "./session.js";
 
-const QUOTA_MSG = "Quota du jour atteint : revenez demain.";
+const QUOTA_MSG = "Le quota du jour, partagé par tous les visiteurs, est épuisé : revenez demain.";
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
 // Every error is { code, error }: `code` is stable (the page switches on it), `error` is the
@@ -125,7 +125,16 @@ async function route(request, env, deps) {
     // Read-only: no model call, no counter touched. The visitor key is the same as for /session.
     if (!env.VISITOR_KEY) return fail("not_configured", headers);
     const visitor = await visitorKey(request.headers.get("CF-Connecting-IP"), env.VISITOR_KEY, today());
-    return json({ per_challenge: lim.perVisitor, remaining: await remaining(env.DB, visitor, CHALLENGES, lim.perVisitor) }, 200, headers);
+    const used = await usage(env.DB, ["sessions", "exchanges", "ai_calls"]);
+    const daily = {
+      sessions: { used: used.sessions, cap: lim.sessions },
+      messages: { used: used.exchanges, cap: lim.exchanges },
+      ai_calls: { used: used.ai_calls, cap: lim.aiCalls },
+      // A message costs at least 3 AI calls (Llama Guard in, model, Llama Guard out).
+      open: used.sessions < lim.sessions && used.exchanges < lim.exchanges && used.ai_calls + 3 <= lim.aiCalls,
+      resets_at: `${today(Date.now() + 864e5)}T00:00:00Z`,
+    };
+    return json({ per_challenge: lim.perVisitor, remaining: await remaining(env.DB, visitor, CHALLENGES, lim.perVisitor), daily }, 200, headers);
   }
   if (request.method !== "POST") return fail("method_not_allowed", headers);
 

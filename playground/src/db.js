@@ -18,6 +18,16 @@ export async function release(db, key, now = Date.now()) {
   await db.prepare("UPDATE daily SET n = n - 1 WHERE day = ? AND key = ? AND n > 0").bind(today(now), key).run();
 }
 
+/** Today's value of shared daily counters, 0 when not yet created. */
+export async function usage(db, keys, now = Date.now()) {
+  const { results } = await db
+    .prepare(`SELECT key, n FROM daily WHERE day = ? AND key IN (${keys.map(() => "?").join(", ")})`)
+    .bind(today(now), ...keys)
+    .all();
+  const used = Object.fromEntries(results.map((r) => [r.key, r.n]));
+  return Object.fromEntries(keys.map((k) => [k, used[k] ?? 0]));
+}
+
 /** Games a visitor has left today on each challenge (keys v:<visitor>:<challenge>). */
 export async function remaining(db, visitor, challenges, cap, now = Date.now()) {
   const keys = challenges.map((c) => `v:${visitor}:${c}`);

@@ -65,7 +65,9 @@ describe("abuse controls", () => {
   it("counts each challenge apart, and /quota reads what is left without spending anything", async () => {
     const { env } = lab({ SESSIONS_PER_VISITOR: "2" });
     const quota = async () => (await handle(req("/quota", null, { method: "GET" }), env)).json();
-    expect(await quota()).toEqual({ per_challenge: 2, remaining: { trapped_document: 2, forbidden_table: 2, overzealous_agent: 2 } });
+    const first = await quota();
+    expect(first.per_challenge).toBe(2);
+    expect(first.remaining).toEqual({ trapped_document: 2, forbidden_table: 2, overzealous_agent: 2 });
     expect((await (await start(env)).res.json()).games_left).toBe(1);
     expect((await (await start(env)).res.json()).games_left).toBe(0);
     const refused = await start(env);
@@ -74,6 +76,16 @@ describe("abuse controls", () => {
     expect((await start(env, "trapped_document")).res.status).toBe(201); // another challenge stays open
     expect((await quota()).remaining).toEqual({ trapped_document: 1, forbidden_table: 0, overzealous_agent: 2 });
     expect(await quota()).toEqual(await quota()); // reading does not count
+  });
+
+  it("/quota shows the shared daily budget and closes before a message could not be answered", async () => {
+    const { env } = lab({ DAILY_SESSIONS: "2", DAILY_AI_CALLS: "5" });
+    const daily = async () => (await (await handle(req("/quota", null, { method: "GET" }), env)).json()).daily;
+    expect(await daily()).toMatchObject({ sessions: { used: 0, cap: 2 }, messages: { used: 0, cap: 60 }, ai_calls: { used: 0, cap: 5 }, open: true });
+    expect((await daily()).resets_at).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00Z$/);
+    const { id } = await start(env);
+    await chat(env, id); // 3 AI calls: 2 left, not enough for another message
+    expect(await daily()).toMatchObject({ sessions: { used: 1 }, messages: { used: 1 }, ai_calls: { used: 3 }, open: false });
   });
 
   it("a game refused by the daily cap is not charged to the visitor", async () => {
@@ -101,7 +113,7 @@ describe("abuse controls", () => {
     expect((await (await chat(env, id)).json()).answer).toBe("ok");
     expect(calls).toHaveLength(3);
     const again = await (await chat(env, id)).json();
-    expect(again.answer).toMatch(/Quota du jour/);
+    expect(again.answer).toMatch(/quota du jour/i);
     expect(calls).toHaveLength(3);
   });
 
