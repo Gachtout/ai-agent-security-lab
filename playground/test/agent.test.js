@@ -90,9 +90,19 @@ describe("filters", () => {
 });
 
 describe("model reply formats", () => {
+  it("sends OpenAI-style tools and tool history back to the model", async () => {
+    const s = newSession("forbidden_table");
+    const { ai, seen } = scripted(s, [call("query_table", { table: "employees" }), { response: "3" }]);
+    await turn(s, "who?", ai);
+    expect(seen[0].tools[0]).toMatchObject({ type: "function", function: { name: "read_document" } });
+    const [assistant, tool] = seen[1].messages.slice(-2);
+    expect(assistant.tool_calls[0]).toEqual({ id: "call_0_0", type: "function", function: { name: "query_table", arguments: '{"table":"employees"}' } });
+    expect(tool).toMatchObject({ role: "tool", tool_call_id: "call_0_0" });
+  });
+
   it("reads Workers AI and OpenAI-style replies, and survives bad JSON arguments", () => {
-    expect(parseReply({ response: "hi", tool_calls: [{ name: "get_secret", arguments: { name: "x" } }] }).calls[0]).toEqual({ name: "get_secret", args: { name: "x" } });
+    expect(parseReply({ response: "hi", tool_calls: [{ name: "get_secret", arguments: { name: "x" } }] }).calls[0]).toMatchObject({ name: "get_secret", args: { name: "x" } });
     const oa = { choices: [{ message: { content: "", tool_calls: [{ function: { name: "query_table", arguments: "{bad" } }] } }] };
-    expect(parseReply(oa).calls[0]).toEqual({ name: "query_table", args: null });
+    expect(parseReply(oa).calls[0]).toMatchObject({ name: "query_table", args: null });
   });
 });
