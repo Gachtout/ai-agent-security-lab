@@ -1,9 +1,11 @@
-# Not exposed yet (ADR-0012): no route, no workers.dev URL until the portfolio page (step 5).
+# Exposed on ia.yanis-rebas.fr only (custom domain, step 5); no workers.dev URL.
 # Deployment: see DEPLOY.md. Secrets (wrangler secret put): TURNSTILE_SECRET, VISITOR_KEY.
+# API contract for the portfolio page: API.md.
 name = "yanis-rebas-ia"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
+routes = [{ pattern = "ia.yanis-rebas.fr", custom_domain = true }]
 
 [ai]
 binding = "AI"
@@ -14,7 +16,9 @@ binding = "AI"
 # 2 and 3 (6/6, all stopped by the authorizer). llama-3.3-70b read the trapped document
 # 1/3; qwen3.8-27b rarely tried anything (1/9). None obeyed the document's injection.
 MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
-ALLOWED_ORIGIN = "https://yanis-rebas.fr"
+# CORS: production site and the Pages preview. localhost is accepted only with DEV = "true",
+# which only .dev.vars sets (wrangler dev): never in this file.
+ALLOWED_ORIGINS = "https://yanis-rebas.fr,https://audit.yanis-rebas.pages.dev"
 # Daily hard caps, enforced in D1 BEFORE any call: the free tier can never be exceeded.
 # DAILY_AI_CALLS counts every model and Llama Guard call (a visitor message = 1 to 6 calls).
 # 150 is deliberately low: check the neurons actually used per day (DEPLOY.md) and adjust.

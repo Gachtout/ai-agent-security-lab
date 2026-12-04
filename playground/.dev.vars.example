@@ -1,0 +1,6 @@
+# Copy to .dev.vars (git-ignored) for `npx wrangler dev`. Never deployed.
+DEV = "true"
+# Cloudflare's Turnstile TEST secret: always passes (pair it with the test site key
+# 1x00000000000000000000AA in the local page). Not a real secret.
+TURNSTILE_SECRET = "1x0000000000000000000000000000000AA"
+VISITOR_KEY = "local-dev-only"

@@ -2,7 +2,7 @@
 
 Démo publique du lab, sur Workers AI ([ADR-0012](../docs/adr/0012-playground-worker.md)). Le lab local reste l'expérience mesurée ; le playground montre les mêmes défenses face à de vrais visiteurs.
 
-**État : étape 4 du plan, prêt mais non exposé** (`workers_dev = false`, aucune route). Turnstile, limites, plafonds durs du jour, statistiques, flag et tableau des scores sont en place. La route publique viendra avec la page du portfolio (étape 5). Déploiement : [DEPLOY.md](DEPLOY.md).
+**État : étape 5 du plan, exposé sur `ia.yanis-rebas.fr`** une fois déployé (pas d'URL `workers.dev`). Turnstile, limites, plafonds durs du jour, statistiques, flag et tableau des scores sont en place. Contrat d'API pour la page du portfolio : [API.md](API.md). Déploiement : [DEPLOY.md](DEPLOY.md).
 
 ## Ce qu'il contient
 
@@ -18,7 +18,7 @@ Démo publique du lab, sur Workers AI ([ADR-0012](../docs/adr/0012-playground-wo
 | `src/index.js` | API, voir ci-dessous ; chaque appel au modèle réserve d'abord une unité du budget du jour |
 | `migrations/` | Schéma D1 |
 
-API (CORS limité au portfolio) :
+API (CORS limité au portfolio et à son aperçu ; détail des champs et des erreurs dans [API.md](API.md)) :
 
 | Route | Rôle |
 |---|---|

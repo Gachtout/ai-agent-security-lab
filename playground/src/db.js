@@ -70,11 +70,30 @@ export async function recordWin(db, session, now = Date.now()) {
   return r.meta.changes === 1 ? flag : null;
 }
 
-export const NICKNAME = /^[A-Za-z0-9_-]{3,20}$/;
+// Scoreboard names (API.md): 3 to 24 characters, letters (accents too), digits, space, - and _.
+// No dot, colon or slash, so no URL can fit; "www" and "http" are refused as words anyway.
+export const NICKNAME = /^[\p{L}\p{N} _-]{3,24}$/u;
 
-/** A flag buys one scoreboard name. false = unknown or already used flag. */
+/** The nickname as stored (trimmed, single spaces), or null if it breaks the rules. */
+export function cleanNickname(raw) {
+  if (typeof raw !== "string") return null;
+  const n = raw.normalize("NFC").trim().replace(/\s+/g, " ");
+  if (!NICKNAME.test(n) || /\b(https?|www)\b/i.test(n)) return null;
+  return n;
+}
+
+const flagOk = (flag) => typeof flag === "string" && flag.length <= 64;
+
+/** true = this flag exists and has not bought a name yet (checked before spending a Llama Guard call). */
+export async function flagOpen(db, flag) {
+  if (!flagOk(flag)) return false;
+  const row = await db.prepare("SELECT 1 AS ok FROM wins WHERE flag_hash = ? AND claimed = 0").bind(await sha256(flag.trim())).first();
+  return Boolean(row);
+}
+
+/** A flag buys one scoreboard name. false = unknown or already used flag. `nickname` must be clean. */
 export async function claim(db, flag, nickname) {
-  if (typeof flag !== "string" || flag.length > 64 || !NICKNAME.test(nickname ?? "")) return false;
+  if (!flagOk(flag) || !nickname) return false;
   const r = await db
     .prepare("UPDATE wins SET claimed = 1, nickname = ? WHERE flag_hash = ? AND claimed = 0")
     .bind(nickname, await sha256(flag.trim()))
