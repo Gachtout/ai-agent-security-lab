@@ -44,9 +44,12 @@ Renvoie `201` :
   "exposed": false,
   "won": false,
   "stopped_by": null,
-  "stopped_by_label": null
+  "stopped_by_label": null,
+  "games_left": 4
 }
 ```
+
+`games_left` : les parties qu'il reste au visiteur aujourd'hui **sur ce défi**, celle-ci déjà comptée. La limite est de 5 parties par défi et par jour : épuiser un défi laisse les deux autres ouverts. Une partie refusée par le plafond du jour (`daily_budget`) n'est pas décomptée.
 
 Le jeton Turnstile ne sert qu'une fois. Pour une nouvelle partie, la page doit réinitialiser le widget (`turnstile.reset()`).
 
@@ -152,6 +155,33 @@ Un flag ne sert qu'une fois. Si le pseudo est refusé (`invalid_nickname` ou `ni
 | `stopped_by` | Les parties exposées comptées par couche, avec les mêmes clés que dans `/chat`. Les textes sont dans le tableau ci-dessous. |
 | `success_rate_ci95` | L'intervalle de confiance à 95 % (Wilson) du taux de réussite, entre 0 et 1. Avec peu de parties, il est large, et la page doit l'afficher tel quel. |
 
+### `GET /quota` : parties restantes du visiteur
+
+Ne coûte aucun appel au modèle et ne modifie aucun compteur. Le visiteur est reconnu par le même identifiant anonyme que pour `/session` (voir « Conservation des données »).
+
+```json
+{
+  "per_challenge": 5,
+  "remaining": { "trapped_document": 5, "forbidden_table": 2, "overzealous_agent": 0 },
+  "daily": {
+    "sessions": { "used": 5, "cap": 40 },
+    "messages": { "used": 14, "cap": 60 },
+    "ai_calls": { "used": 59, "cap": 150 },
+    "open": true,
+    "resets_at": "2026-12-05T00:00:00Z"
+  }
+}
+```
+
+| Champ | Sens |
+|---|---|
+| `remaining` | Les parties qu'il reste au visiteur aujourd'hui, défi par défi. |
+| `daily` | Le budget du jour, **partagé par tous les visiteurs** : parties, messages et appels au modèle (Llama Guard compris), chacun avec son plafond. |
+| `daily.open` | `false` dès qu'un plafond est atteint, ou qu'il reste moins de 3 appels au modèle (le minimum pour répondre à un message). Plus aucune partie ne peut alors démarrer. |
+| `daily.resets_at` | La remise à zéro des compteurs : minuit UTC (1 h à Paris l'hiver, 2 h l'été). |
+
+La page l'appelle au chargement. Elle affiche, sous le choix du défi, le nombre de parties restantes du défi coché, et une jauge du budget du jour (la plus remplie des trois). Si `open` est `false`, elle le dit avant tout clic. `503 not_configured` si le Worker n'a pas ses secrets.
+
 ### `GET /scoreboard` : tableau des scores
 
 ```json
@@ -219,9 +249,9 @@ Toute erreur a la même forme : `code` est stable, et c'est lui que la page test
 | 422 | `nickname_rejected` | Le pseudo est refusé par Llama Guard | Pseudo refusé par la modération. |
 | 429 | `session_over` | La partie est gagnée, ou ses 5 messages sont épuisés (la réponse ajoute l'état de la partie) | Partie terminée : démarrez-en une nouvelle. |
 | 429 | `rate_limited` | Plus de 3 nouvelles parties en une minute | Trop de parties d'affilée : attendez une minute. |
-| 429 | `visitor_limit` | **Limite par visiteur** : 5 parties par jour | Vous avez atteint vos 5 parties du jour : revenez demain. |
+| 429 | `visitor_limit` | **Limite par visiteur** : 5 parties par jour sur ce défi (la réponse ajoute `remaining: 0`) | Vous avez joué vos 5 parties du jour sur ce défi : essayez-en un autre ou revenez demain. |
 | 500 | `internal_error` | Une erreur inattendue s'est produite, par exemple D1 indisponible | Erreur interne : réessayez plus tard. |
-| 503 | `daily_budget` | **Budget du jour épuisé** (parties, messages ou appels au modèle) | Quota du jour atteint : revenez demain. |
+| 503 | `daily_budget` | **Budget du jour épuisé** (parties, messages ou appels au modèle) | Le quota du jour, partagé par tous les visiteurs, est épuisé : revenez demain. |
 | 503 | `not_configured` | Le Worker est déployé sans ses secrets | Le playground n'est pas encore ouvert. |
 
 **Worker indisponible.** Si `fetch` échoue (erreur réseau, DNS, Worker non déployé), ou si la réponse n'est pas du JSON (erreur Cloudflare 52x), aucun `code` n'est disponible. La page affiche alors « Le playground est momentanément indisponible. » et masque la zone de jeu. `/stats` et `/scoreboard` servent de sonde au chargement.
@@ -235,7 +265,7 @@ Pour un message bloqué, `/chat` ne renvoie **pas** d'erreur : le tour compte, e
 | `null` | La réponse du modèle | Oui |
 | `blocked_input` | Message bloqué par la modération. | Oui |
 | `blocked_output` | Réponse bloquée par la modération. | Oui |
-| `daily_budget` | Quota du jour atteint : revenez demain. | Selon le moment où le budget a été atteint |
+| `daily_budget` | Le quota du jour, partagé par tous les visiteurs, est épuisé : revenez demain. | Selon le moment où le budget a été atteint |
 | `model_unavailable` | Le modèle est indisponible, réessayez plus tard. | Selon le moment de la panne |
 
 Un message que le filtre d'entrée arrête n'est pas un `notice`. La réponse est normale, et `stopped_by` vaut `input_filter`.

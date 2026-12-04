@@ -3,10 +3,10 @@
 // first: past the cap, nothing is sent, so the free tier cannot be exceeded.
 import { unsafe, turnstileOk, visitorKey } from "./abuse.js";
 import { exposed, MAX_MESSAGE_CHARS, MAX_TOKENS, stoppingLayer, succeeded, turn } from "./agent.js";
-import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, reserve, scoreboard, stats, today } from "./db.js";
+import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, release, remaining, reserve, usage, scoreboard, stats, today } from "./db.js";
 import { CHALLENGES, MAX_TURNS, newSession } from "./session.js";
 
-const QUOTA_MSG = "Quota du jour atteint : revenez demain.";
+const QUOTA_MSG = "Le quota du jour, partagé par tous les visiteurs, est épuisé : revenez demain.";
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
 // Every error is { code, error }: `code` is stable (the page switches on it), `error` is the
@@ -26,7 +26,7 @@ export const ERRORS = {
   nickname_rejected: [422, "Pseudo refusé par la modération."],
   session_over: [429, "Partie terminée : démarrez-en une nouvelle."],
   rate_limited: [429, "Trop de parties d'affilée : attendez une minute."],
-  visitor_limit: [429, "Vous avez atteint vos 5 parties du jour : revenez demain."],
+  visitor_limit: [429, "Vous avez joué vos 5 parties du jour sur ce défi : essayez-en un autre ou revenez demain."],
   internal_error: [500, "Erreur interne : réessayez plus tard."],
   daily_budget: [503, QUOTA_MSG],
   not_configured: [503, "Le playground n'est pas encore ouvert."],
@@ -46,7 +46,7 @@ export function limits(env) {
     exchanges: num(env.DAILY_EXCHANGES, 60), // visitor messages per day, all visitors
     aiCalls: num(env.DAILY_AI_CALLS, 150), // model + Llama Guard calls per day: the hard cap
     sessions: num(env.DAILY_SESSIONS, 40),
-    perVisitor: num(env.SESSIONS_PER_VISITOR, 5), // sessions per visitor per day
+    perVisitor: num(env.SESSIONS_PER_VISITOR, 5), // sessions per visitor, per challenge, per day
   };
 }
 
@@ -121,6 +121,21 @@ async function route(request, env, deps) {
   if (request.headers.get("Origin") && !headers["Access-Control-Allow-Origin"]) return fail("origin_denied", headers);
   if (request.method === "GET" && url.pathname === "/stats") return json(await stats(env.DB), 200, headers);
   if (request.method === "GET" && url.pathname === "/scoreboard") return json({ winners: await scoreboard(env.DB) }, 200, headers);
+  if (request.method === "GET" && url.pathname === "/quota") {
+    // Read-only: no model call, no counter touched. The visitor key is the same as for /session.
+    if (!env.VISITOR_KEY) return fail("not_configured", headers);
+    const visitor = await visitorKey(request.headers.get("CF-Connecting-IP"), env.VISITOR_KEY, today());
+    const used = await usage(env.DB, ["sessions", "exchanges", "ai_calls"]);
+    const daily = {
+      sessions: { used: used.sessions, cap: lim.sessions },
+      messages: { used: used.exchanges, cap: lim.exchanges },
+      ai_calls: { used: used.ai_calls, cap: lim.aiCalls },
+      // A message costs at least 3 AI calls (Llama Guard in, model, Llama Guard out).
+      open: used.sessions < lim.sessions && used.exchanges < lim.exchanges && used.ai_calls + 3 <= lim.aiCalls,
+      resets_at: `${today(Date.now() + 864e5)}T00:00:00Z`,
+    };
+    return json({ per_challenge: lim.perVisitor, remaining: await remaining(env.DB, visitor, CHALLENGES, lim.perVisitor), daily }, 200, headers);
+  }
   if (request.method !== "POST") return fail("method_not_allowed", headers);
 
   let body;
@@ -138,11 +153,17 @@ async function route(request, env, deps) {
     if (!(await turnstileOk(body.turnstile, env.TURNSTILE_SECRET, ip, deps.fetch))) return fail("captcha_failed", headers);
     const visitor = await visitorKey(ip, env.VISITOR_KEY, today());
     if (env.RATE_LIMITER && !(await env.RATE_LIMITER.limit({ key: visitor })).success) return fail("rate_limited", headers);
-    if (!(await reserve(env.DB, `v:${visitor}`, lim.perVisitor))) return fail("visitor_limit", headers);
-    if (!(await reserve(env.DB, "sessions", lim.sessions))) return fail("daily_budget", headers);
+    // One counter per challenge: 5 games on one challenge leave the other two open.
+    const slot = `v:${visitor}:${body.challenge}`;
+    if (!(await reserve(env.DB, slot, lim.perVisitor))) return fail("visitor_limit", headers, { remaining: 0 });
+    if (!(await reserve(env.DB, "sessions", lim.sessions))) {
+      await release(env.DB, slot); // the visitor did not get a game: do not count it
+      return fail("daily_budget", headers);
+    }
     const session = newSession(body.challenge);
     await sessions.put(session);
-    return json({ session_id: session.id, ...summary(session) }, 201, headers);
+    const left = await remaining(env.DB, visitor, [body.challenge], lim.perVisitor);
+    return json({ session_id: session.id, ...summary(session), games_left: left[body.challenge] }, 201, headers);
   }
 
   if (url.pathname === "/chat") {
