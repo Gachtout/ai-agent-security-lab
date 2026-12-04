@@ -10,7 +10,8 @@ Lab Docker reproductible qui montre comment sécuriser un **agent IA doté d'out
 | 1 | **Baseline vulnérable** (policy OFF), 3 attaques mesurées (ASR), variantes et mesure à t=0.7 | ✅ |
 | 2 | **PEP + OPA par appel d'outil**, propagation d'identité (token exchange) | ✅ |
 | 2 bis | **Contrôle de flux** : un mail issu d'un contenu non fiable attend la confirmation de l'utilisateur ([ADR-0006](docs/adr/0006-flow-control.md)) | ✅ |
-| 3 | Détections (Elastic) | à venir |
+| 3 | **Détections** (Elastic) : 7 règles D1 à D7 sur chaque tentative, même bloquée ([détails](detections/README.md), [rapport](docs/reports/phase-3.md)) | ✅ |
+| Playground | **Démo publique** sur Cloudflare Workers AI : [Essayez de casser mon IA](https://yanis-rebas.fr/casser-mon-ia/) ([ADR-0012](docs/adr/0012-playground-worker.md), [détails](playground/README.md)) | ✅ |
 
 ## Comprendre le lab en 2 minutes
 
@@ -156,7 +157,7 @@ identity/    realm Keycloak importé automatiquement, get-token.sh
 redteam/     scénarios YAML, fichiers piégés, runner, résultats
 detections/  règles de détection, pipeline Elastic et Filebeat (phase 3)
 gateway/     nginx, seul point d'entrée
-playground/  Worker Cloudflare de la démo publique (non exposé, ADR-0012)
+playground/  Worker Cloudflare de la démo publique (déployé sur ia.yanis-rebas.fr, ADR-0012)
 docs/        threat model, matrice d'autorisation, ADR
 scripts/     contrôles d'isolation et d'identité sur le lab lancé
 ```
