@@ -32,7 +32,7 @@ GUARD = "on"
 [[d1_databases]]
 binding = "DB"
 database_name = "yanis-rebas-ia"
-database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+database_id = "d4cef74e-0fd3-4b60-abb5-325f73e51803"
 migrations_dir = "migrations"
 
 # Burst limit per visitor (daily HMAC of the IP): 3 new sessions per minute.
