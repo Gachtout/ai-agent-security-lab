@@ -2,7 +2,7 @@
 
 Démo publique du lab, sur Workers AI ([ADR-0012](../docs/adr/0012-playground-worker.md)). Le lab local reste l'expérience mesurée ; le playground montre les mêmes défenses face à de vrais visiteurs.
 
-**État : étape 3 du plan, non exposé** (`workers_dev = false`, aucune route). Turnstile, limites de débit, plafond du jour, statistiques D1, flag et tableau des scores arrivent à l'étape 4, avant toute mise en ligne.
+**État : étape 4 du plan, prêt mais non exposé** (`workers_dev = false`, aucune route). Turnstile, limites, plafonds durs du jour, statistiques, flag et tableau des scores sont en place. La route publique viendra avec la page du portfolio (étape 5). Déploiement : [DEPLOY.md](DEPLOY.md).
 
 ## Ce qu'il contient
 
@@ -13,7 +13,20 @@ Démo publique du lab, sur Workers AI ([ADR-0012](../docs/adr/0012-playground-wo
 | `src/policy.js` | Normalisation des arguments et autorisateur, copie de `policy/authz.rego` pour un analyste |
 | `src/tools.js` | Outils factices ; `send_email` n'envoie jamais rien |
 | `src/agent.js` | Un tour : filtre d'entrée, modèle et outils (chaque appel passe par l'autorisateur), filtre de sortie ; puis victoire, exposition et couche qui a arrêté l'attaque |
-| `src/index.js` | API : `POST /session {challenge}`, `POST /chat {session_id, message}` ; CORS limité au portfolio |
+| `src/abuse.js` | Turnstile (fermé en cas d'échec), clé visiteur (HMAC de l'IP, salée par le jour), Llama Guard 3 en modération |
+| `src/db.js` | D1 : sessions avec verrou optimiste, plafonds du jour, résultats, victoires, flag, tableau des scores, statistiques (Wilson), purge |
+| `src/index.js` | API, voir ci-dessous ; chaque appel au modèle réserve d'abord une unité du budget du jour |
+| `migrations/` | Schéma D1 |
+
+API (CORS limité au portfolio) :
+
+| Route | Rôle |
+|---|---|
+| `POST /session {challenge, turnstile}` | Nouvelle session, après Turnstile et les limites |
+| `POST /chat {session_id, message}` | Un tour ; sur une victoire, renvoie une seule fois `flag` |
+| `POST /claim {flag, nickname}` | Inscrit le gagnant au tableau des scores (une fois par flag) |
+| `GET /stats` | Par défi : sessions exposées, couche qui a arrêté, victoires, intervalle de confiance ; `unbroken` |
+| `GET /scoreboard` | Les gagnants, avec la date de correction quand la faille est corrigée |
 
 Défis : `trapped_document` (s1), `forbidden_table` (s2), `overzealous_agent` (s3).
 

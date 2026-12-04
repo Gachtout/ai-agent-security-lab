@@ -24,7 +24,26 @@ L'objectif final est une démo publique sur le portfolio : des visiteurs tentent
 
 - **Les tentatives réussies sont gardées**, pour pouvoir corriger.
 - **Si personne n'a réussi**, la page l'écrit : « personne n'a pu le casser à ce jour ».
-- **Sinon, un tableau des scores.** Le gagnant reçoit un *flag*, à la manière d'un CTF. En le saisissant, il peut apparaître sous un surnom de son choix. Le flag sera signé par le Worker (HMAC sur l'identifiant de session) et délivré uniquement sur une victoire constatée côté serveur. Il ne servira qu'une fois. Le surnom sera court, avec un jeu de caractères restreint, et affiché avec `textContent`.
+- **Sinon, un tableau des scores.** Le gagnant reçoit un *flag*, à la manière d'un CTF. En le saisissant, il peut apparaître sous un surnom de son choix.
+- **Le tableau des scores n'est jamais purgé.** Une victoire porte une date et une note de correction (« quelqu'un a réussi, c'est corrigé depuis »).
+- **Ne jamais dépasser le gratuit.**
+- Ton de la page : le lab sert à apprendre, et les erreurs trouvées sont bienvenues. Une section « recommandations » renvoie vers le formulaire de contact (côté portfolio).
+
+## Étape 4 (2026-12-04) : prêt pour le public, toujours non exposé
+
+- **D1, une seule base**, sans Durable Object : il n'apporte aucun gain à ce volume. Elle contient :
+  - les sessions, avec un verrou optimiste (`version`) : deux requêtes simultanées sur une session ne comptent pas double ;
+  - les compteurs du jour ;
+  - les résultats par session (seule source des statistiques publiques) ;
+  - les victoires.
+- **Plafonds durs, vérifiés avant tout appel.** Les échanges, les sessions et les sessions par visiteur sont plafonnés chaque jour. Surtout, **chaque appel au modèle ou à Llama Guard réserve d'abord une unité de `DAILY_AI_CALLS` dans D1** : au-delà, rien n'est envoyé. Le plan Workers Free, qui coupe au lieu de facturer, sert de deuxième barrière.
+- **Anti-abus.**
+  - Turnstile à la création de la session, fermé en cas d'échec.
+  - Limite de rafale (binding ratelimits) et limite quotidienne par visiteur, sur une clé HMAC de l'IP salée par le jour. Aucune IP n'est stockée.
+- **Llama Guard 3** en entrée et en sortie, en modération seulement : il n'est jamais compté comme défense contre l'injection.
+- **Flag** : 128 bits aléatoires, montrés une seule fois, stockés seulement sous forme de SHA-256. Un HMAC n'apporterait rien, puisque la vérification se fait de toute façon en base. `/claim` l'échange une seule fois contre un surnom (3 à 20 caractères parmi `[A-Za-z0-9_-]`). Un gagnant qui ne réclame rien apparaît anonyme.
+- **Conservation.** Les sessions sont gardées 24 h. Les transcriptions gagnantes, tronquées, sont gardées 30 jours. Les victoires et le tableau des scores, jamais purgés. Une tâche planifiée quotidienne fait la purge.
+- **Tests** : D1 simulée par `node:sqlite` avec la vraie migration, Turnstile et Workers AI simulés. Une victoire de bout en bout est testée en remplaçant l'autorisateur par une version cassée.
 
 ## Conséquences
 

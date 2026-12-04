@@ -1,5 +1,5 @@
-# Not exposed yet (ADR-0012, plan step 3): no route, no workers.dev URL. Turnstile, rate
-# limits, the daily cap and D1 statistics come with step 4, before any public route.
+# Not exposed yet (ADR-0012): no route, no workers.dev URL until the portfolio page (step 5).
+# Deployment: see DEPLOY.md. Secrets (wrangler secret put): TURNSTILE_SECRET, VISITOR_KEY.
 name = "yanis-rebas-ia"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
@@ -15,3 +15,28 @@ binding = "AI"
 # 1/3; qwen3.8-27b rarely tried anything (1/9). None obeyed the document's injection.
 MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 ALLOWED_ORIGIN = "https://yanis-rebas.fr"
+# Daily hard caps, enforced in D1 BEFORE any call: the free tier can never be exceeded.
+# DAILY_AI_CALLS counts every model and Llama Guard call (a visitor message = 1 to 6 calls).
+# 150 is deliberately low: check the neurons actually used per day (DEPLOY.md) and adjust.
+DAILY_EXCHANGES = "60"
+DAILY_AI_CALLS = "150"
+DAILY_SESSIONS = "40"
+SESSIONS_PER_VISITOR = "5"
+# Llama Guard 3 moderation on input and output ("off" to save neurons).
+GUARD = "on"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yanis-rebas-ia"
+database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+migrations_dir = "migrations"
+
+# Burst limit per visitor (daily HMAC of the IP): 3 new sessions per minute.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1101"
+simple = { limit = 3, period = 60 }
+
+# Daily purge: sessions after 24 h, winning transcripts after 30 days. The scoreboard stays.
+[triggers]
+crons = ["17 3 * * *"]
