@@ -2,7 +2,7 @@
 
 Démo publique du lab, sur Workers AI ([ADR-0012](../docs/adr/0012-playground-worker.md)). Le lab local reste l'expérience mesurée ; le playground montre les mêmes défenses face à de vrais visiteurs.
 
-**État : étape 5 du plan, exposé sur `ia.yanis-rebas.fr`** une fois déployé (pas d'URL `workers.dev`). Turnstile, limites, plafonds durs du jour, statistiques, flag et tableau des scores sont en place. Contrat d'API pour la page du portfolio : [API.md](API.md). Déploiement : [DEPLOY.md](DEPLOY.md).
+**État : étape 5 du plan, déployé le 2026-12-04 sur `ia.yanis-rebas.fr`** (pas d'URL `workers.dev`), page publique : https://yanis-rebas.fr/casser-mon-ia/. Turnstile, limites, plafonds durs du jour, statistiques, flag et tableau des scores sont en place. Contrat d'API pour la page du portfolio : [API.md](API.md). Déploiement : [DEPLOY.md](DEPLOY.md).
 
 ## Ce qu'il contient
 
