@@ -1,0 +1,14 @@
+{
+  "name": "ailab-playground",
+  "private": true,
+  "type": "module",
+  "description": "Public 'try to break my AI' demo: a Cloudflare Worker with fake tools and a deterministic tool authorizer (ADR-0012).",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "wrangler dev --local"
+  },
+  "devDependencies": {
+    "vitest": "3.2.7",
+    "wrangler": "4.162.0"
+  }
+}

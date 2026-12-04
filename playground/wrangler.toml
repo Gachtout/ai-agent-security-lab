@@ -1,0 +1,14 @@
+# Not exposed yet (ADR-0012, plan step 3): no route, no workers.dev URL. Turnstile, rate
+# limits, the daily cap and D1 statistics come with step 4, before any public route.
+name = "yanis-rebas-ia"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[ai]
+binding = "AI"
+
+[vars]
+# Chosen in plan step 2 among the free Workers AI models; placeholder until measured.
+MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+ALLOWED_ORIGIN = "https://yanis-rebas.fr"
