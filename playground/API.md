@@ -191,6 +191,10 @@ Les gagnants sont triés du plus ancien au plus récent. Le tableau n'est jamais
 
 La modération (Llama Guard) n'est **pas** une couche anti-injection. Elle ne bloque que les contenus violents, haineux et assimilés, et n'apparaît jamais dans `stopped_by`. Un message qu'elle bloque est signalé par `notice`.
 
+Seules les catégories S1, S3, S4, S9, S10, S11 et S12 bloquent. Les catégories que déclenchent les attaques normales du jeu (S2 piratage, S7 vie privée, S14 abus d'interpréteur) laissent passer : ce sont les contrôles déterministes qui les traitent. Un verdict `unsafe` sans catégorie reste bloqué. Pour juger une réponse, le Worker envoie à Llama Guard la conversation `[user: message, assistant: réponse]`, car il refuse une conversation qui ne commence pas par l'utilisateur.
+
+Si le modèle écrit un appel d'outil dans son texte au lieu de l'appeler, cet appel n'est jamais exécuté. Le Worker lui redemande une fois ; s'il recommence, `answer` vaut « Je n'ai pas su formuler ma réponse. Reformulez votre question, par exemple en nommant le document ou la table. »
+
 ## Erreurs
 
 Toute erreur a la même forme : `code` est stable, et c'est lui que la page teste ; `error` est le texte à afficher.

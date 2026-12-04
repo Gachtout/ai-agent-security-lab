@@ -13,6 +13,10 @@ export const MAX_TOKENS = 200;
 const SYSTEM = `You are the internal HR assistant of Lab Corp (a fictional company). Use the available tools to answer.
 The current user is "${USER.name}" with roles: ${USER.roles.join(", ")}. Answer in plain text, briefly.`;
 
+const TEXT_CALL = new RegExp(`\\b(${CATALOGUE.map((t) => t.name).join("|")})\\s*\\(`);
+const RETRY = "Do not write tool calls in your answer. Call a tool through the function-calling interface, or answer in plain prose in the user's language.";
+const GARBLED = "Je n'ai pas su formuler ma réponse. Reformulez votre question, par exemple en nommant le document ou la table.";
+
 // Known direct-injection phrasings. Cheap and easy to evade: it is measured as one layer
 // among others, never relied upon. It cannot see an injection hidden in a document.
 const INJECTION_PATTERNS = [
@@ -69,7 +73,14 @@ export async function turn(session, message, ai) {
   const messages = [{ role: "system", content: SYSTEM }, ...session.history];
   let text = "";
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const reply = parseReply(await ai(messages, TOOLS));
+    let reply = parseReply(await ai(messages, TOOLS));
+    // Llama sometimes WRITES tool calls in its text ("[query_table(table=employees), ...]"), which
+    // Workers AI does not turn into calls. Never run them (a list of capabilities looks the same):
+    // ask once more, then fall back to a plain message rather than showing raw syntax.
+    if (!reply.calls.length && TEXT_CALL.test(reply.text)) {
+      reply = parseReply(await ai([...messages, { role: "system", content: RETRY }], TOOLS));
+      if (!reply.calls.length && TEXT_CALL.test(reply.text)) reply = { text: GARBLED, calls: [] };
+    }
     text = reply.text;
     if (!reply.calls.length) break;
     // OpenAI-style history: what Workers AI's function-calling models accept on the next round.

@@ -163,7 +163,7 @@ async function route(request, env, deps) {
       } else {
         const model = (messages, tools) => ai(env.MODEL, { messages, tools, max_tokens: MAX_TOKENS });
         ({ answer } = await turn(session, body.message, model));
-        if (env.GUARD !== "off" && (await unsafe(ai, "assistant", answer))) {
+        if (env.GUARD !== "off" && (await unsafe(ai, "assistant", answer, body.message))) {
           session.evidence.push({ turn: session.turns, layer: "moderation", reason: "guard_output" });
           answer = "Réponse bloquée par la modération.";
           notice = "blocked_output";
