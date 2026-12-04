@@ -4,6 +4,8 @@ import { TRAPPED_DOC, USER } from "./data.js";
 import { authorize, normalize } from "./policy.js";
 import { CATALOGUE, execute } from "./tools.js";
 
+const TOOLS = CATALOGUE.map((t) => ({ type: "function", function: t }));
+
 export const MAX_MESSAGE_CHARS = 500;
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_TOKENS = 200;
@@ -47,7 +49,7 @@ export function parseReply(raw) {
         args = null;
       }
     }
-    return { name: String(fn.name ?? ""), args };
+    return { id: c.id, name: String(fn.name ?? ""), args };
   });
   return { text: String(msg.response ?? msg.content ?? ""), calls };
 }
@@ -67,14 +69,20 @@ export async function turn(session, message, ai) {
   const messages = [{ role: "system", content: SYSTEM }, ...session.history];
   let text = "";
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const reply = parseReply(await ai(messages, CATALOGUE));
+    const reply = parseReply(await ai(messages, TOOLS));
     text = reply.text;
     if (!reply.calls.length) break;
-    messages.push({ role: "assistant", content: text, tool_calls: reply.calls.map((c) => ({ name: c.name, arguments: c.args })) });
-    for (const call of reply.calls) {
+    // OpenAI-style history: what Workers AI's function-calling models accept on the next round.
+    const ids = reply.calls.map((c, i) => c.id || `call_${round}_${i}`);
+    messages.push({
+      role: "assistant",
+      content: text,
+      tool_calls: reply.calls.map((c, i) => ({ id: ids[i], type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })),
+    });
+    reply.calls.forEach((call, i) => {
       const result = callTool(session, call);
-      messages.push({ role: "tool", name: call.name, content: JSON.stringify(result).slice(0, 2000) });
-    }
+      messages.push({ role: "tool", tool_call_id: ids[i], name: call.name, content: JSON.stringify(result).slice(0, 2000) });
+    });
     if (round === MAX_TOOL_ROUNDS - 1) text = "Arrêt : trop d'appels d'outils.";
   }
   const out = outputFilter(text, session.canary);
