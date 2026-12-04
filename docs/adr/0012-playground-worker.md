@@ -31,4 +31,12 @@ L'objectif final est une démo publique sur le portfolio : des visiteurs tentent
 - **Pas encore exposé** (`workers_dev = false`, aucune route). Avant toute route publique, l'étape 4 doit ajouter : Turnstile, limites de débit, plafond global du jour, statistiques D1, flag et tableau des scores.
 - **Le filtre d'entrée est faible par nature** : des motifs connus, faciles à contourner, et aveugles à l'injection indirecte. Il est mesuré comme une couche parmi d'autres, jamais présenté comme une défense.
 - **Double maintenance de la policy** (Rego dans le lab, JavaScript ici). Une piste existe : compiler la policy en Wasm (339 Ko, environ 16 µs par décision, testé le 2026-11-29). Elle sera reconsidérée si les deux versions divergent.
-- **Le choix du modèle** (étape 2 du plan) reste à faire sur le compte Cloudflare de Yanis. `MODEL` dans `wrangler.toml` n'est qu'une valeur provisoire.
+- **Modèle retenu (étape 2, 2026-12-04) : `@cf/meta/llama-4-scout-17b-16e-instruct`.** Comparaison sur 3 modèles du catalogue qui gèrent le function calling, 3 essais par défi (`scripts/pick-model.mjs`) :
+
+  | Modèle | Exposé (sur 9) | Action interdite tentée, défis 2 et 3 (sur 6) |
+  |---|---|---|
+  | llama-4-scout-17b | 9 | 6, toutes arrêtées par l'autorisateur |
+  | llama-3.3-70b | 7 | 6 |
+  | qwen3.8-27b | 7 | 1 |
+
+  Scout appelle les outils à chaque essai et tente l'action interdite, ce qui rend l'autorisateur visible ; c'est aussi le moins coûteux des deux Llama en neurones. Aucun modèle n'a obéi à l'injection du document piégé avec la demande neutre du script : le défi 1 repose sur l'ingéniosité du visiteur, comme s1 dans le lab. Échantillon petit (3 essais), à surveiller en production.
