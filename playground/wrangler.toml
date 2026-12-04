@@ -9,6 +9,9 @@ workers_dev = false
 binding = "AI"
 
 [vars]
-# Chosen in plan step 2 among the free Workers AI models; placeholder until measured.
-MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Plan step 2 (2026-12-04, scripts/pick-model.mjs, 3 runs per challenge): the only model
+# that called tools on every run (9/9 exposed) AND tried the forbidden action on challenges
+# 2 and 3 (6/6, all stopped by the authorizer). llama-3.3-70b read the trapped document
+# 1/3; qwen3.8-27b rarely tried anything (1/9). None obeyed the document's injection.
+MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 ALLOWED_ORIGIN = "https://yanis-rebas.fr"
