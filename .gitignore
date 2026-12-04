@@ -44,3 +44,4 @@ Thumbs.db
 # Playground (Cloudflare Worker) dependencies
 node_modules/
 .wrangler/
+.dev.vars

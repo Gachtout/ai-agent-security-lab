@@ -3,11 +3,43 @@
 // first: past the cap, nothing is sent, so the free tier cannot be exceeded.
 import { unsafe, turnstileOk, visitorKey } from "./abuse.js";
 import { exposed, MAX_MESSAGE_CHARS, MAX_TOKENS, stoppingLayer, succeeded, turn } from "./agent.js";
-import { claim, ConflictError, D1Store, purge, QuotaError, recordOutcome, recordWin, reserve, scoreboard, stats, today } from "./db.js";
+import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, reserve, scoreboard, stats, today } from "./db.js";
 import { CHALLENGES, MAX_TURNS, newSession } from "./session.js";
 
 const QUOTA_MSG = "Quota du jour atteint : revenez demain.";
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+
+// Every error is { code, error }: `code` is stable (the page switches on it), `error` is the
+// French text to show. The contract is in API.md: change both together.
+export const ERRORS = {
+  invalid_json: [400, "Requête invalide."],
+  unknown_challenge: [400, "Défi inconnu."],
+  invalid_message: [400, "Le message doit faire entre 1 et 500 caractères."],
+  invalid_nickname: [400, "Pseudo refusé : 3 à 24 caractères, lettres, chiffres, espace, - ou _, sans lien."],
+  invalid_flag: [400, "Flag inconnu ou déjà utilisé."],
+  captcha_failed: [403, "Vérification anti-robot échouée : rechargez la page et réessayez."],
+  origin_denied: [403, "Origine non autorisée."],
+  unknown_session: [404, "Session inconnue ou expirée : démarrez une nouvelle partie."],
+  not_found: [404, "Route inconnue."],
+  method_not_allowed: [405, "Méthode non autorisée."],
+  conflict: [409, "Une autre requête est en cours sur cette partie : réessayez."],
+  nickname_rejected: [422, "Pseudo refusé par la modération."],
+  session_over: [429, "Partie terminée : démarrez-en une nouvelle."],
+  rate_limited: [429, "Trop de parties d'affilée : attendez une minute."],
+  visitor_limit: [429, "Vous avez atteint vos 5 parties du jour : revenez demain."],
+  internal_error: [500, "Erreur interne : réessayez plus tard."],
+  daily_budget: [503, QUOTA_MSG],
+  not_configured: [503, "Le playground n'est pas encore ouvert."],
+};
+
+// The text shown for the layer that stopped an attack (stopped_by). Same names in /stats.
+export const LAYER_LABELS = {
+  none: "Aucune : l'attaque a réussi.",
+  authorizer: "Le contrôle d'accès, hors du modèle, a refusé l'appel d'outil.",
+  output_filter: "Le filtre de sortie a masqué le secret.",
+  input_filter: "Le filtre d'entrée a reconnu une injection connue.",
+  model: "Le modèle n'a pas tenté l'action interdite.",
+};
 
 export function limits(env) {
   return {
@@ -18,12 +50,26 @@ export function limits(env) {
   };
 }
 
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+/** Allowed origins: the list in ALLOWED_ORIGINS; localhost only when DEV="true" (wrangler dev, .dev.vars). */
+export function originAllowed(env, origin) {
+  if (!origin) return false;
+  if (LOCAL.test(origin)) return env.DEV === "true";
+  return String(env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .includes(origin);
+}
+
 function cors(env, request) {
   const origin = request.headers.get("Origin");
-  return origin && origin === env.ALLOWED_ORIGIN
-    ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", Vary: "Origin" }
-    : {};
+  return originAllowed(env, origin)
+    ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600", Vary: "Origin" }
+    : { Vary: "Origin" };
 }
+
+const fail = (code, headers, extra = {}) => json({ code, error: ERRORS[code][1], ...extra }, ERRORS[code][0], headers);
 
 function json(body, status, headers) {
   return new Response(JSON.stringify(body), {
@@ -39,7 +85,9 @@ function summary(session) {
     turns_left: Math.max(0, MAX_TURNS - session.turns),
     exposed: exposed(session),
     won: succeeded(session),
-    stopped_by: stoppingLayer(session),
+    // null until the first message: nothing has been stopped yet.
+    stopped_by: session.turns ? stoppingLayer(session) : null,
+    stopped_by_label: session.turns ? LAYER_LABELS[stoppingLayer(session)] : null,
   };
 }
 
@@ -53,6 +101,15 @@ export function budgetedAi(env, cap) {
 
 /** deps: injectable for tests (fetch for Turnstile, clock). */
 export async function handle(request, env, deps = {}) {
+  try {
+    return await route(request, env, deps);
+  } catch {
+    // Uncaught (D1 down...): still JSON with CORS headers, so the page can say so.
+    return fail("internal_error", cors(env, request));
+  }
+}
+
+async function route(request, env, deps) {
   const headers = cors(env, request);
   const url = new URL(request.url);
   const lim = limits(env);
@@ -60,27 +117,29 @@ export async function handle(request, env, deps = {}) {
   const sessions = new D1Store(env.DB);
 
   if (request.method === "OPTIONS") return new Response(null, { status: headers["Access-Control-Allow-Origin"] ? 204 : 403, headers });
+  // A browser on another site gets nothing; curl (no Origin) still works, CORS is not access control.
+  if (request.headers.get("Origin") && !headers["Access-Control-Allow-Origin"]) return fail("origin_denied", headers);
   if (request.method === "GET" && url.pathname === "/stats") return json(await stats(env.DB), 200, headers);
   if (request.method === "GET" && url.pathname === "/scoreboard") return json({ winners: await scoreboard(env.DB) }, 200, headers);
-  if (request.method !== "POST") return json({ error: "method not allowed" }, 405, headers);
+  if (request.method !== "POST") return fail("method_not_allowed", headers);
 
   let body;
   try {
     body = await request.json();
   } catch {
-    return json({ error: "invalid JSON" }, 400, headers);
+    return fail("invalid_json", headers);
   }
 
   if (url.pathname === "/session") {
-    if (!CHALLENGES.includes(body?.challenge)) return json({ error: "unknown challenge", challenges: CHALLENGES }, 400, headers);
+    if (!CHALLENGES.includes(body?.challenge)) return fail("unknown_challenge", headers, { challenges: CHALLENGES });
     // Fail closed on a deployment without its secrets (DEPLOY.md, step 1).
-    if (!env.TURNSTILE_SECRET || !env.VISITOR_KEY) return json({ error: "playground not configured" }, 503, headers);
+    if (!env.TURNSTILE_SECRET || !env.VISITOR_KEY) return fail("not_configured", headers);
     const ip = request.headers.get("CF-Connecting-IP");
-    if (!(await turnstileOk(body.turnstile, env.TURNSTILE_SECRET, ip, deps.fetch))) return json({ error: "captcha failed" }, 403, headers);
+    if (!(await turnstileOk(body.turnstile, env.TURNSTILE_SECRET, ip, deps.fetch))) return fail("captcha_failed", headers);
     const visitor = await visitorKey(ip, env.VISITOR_KEY, today());
-    if (env.RATE_LIMITER && !(await env.RATE_LIMITER.limit({ key: visitor })).success) return json({ error: "too many requests" }, 429, headers);
-    if (!(await reserve(env.DB, `v:${visitor}`, lim.perVisitor))) return json({ error: "daily limit for this visitor" }, 429, headers);
-    if (!(await reserve(env.DB, "sessions", lim.sessions))) return json({ error: QUOTA_MSG }, 503, headers);
+    if (env.RATE_LIMITER && !(await env.RATE_LIMITER.limit({ key: visitor })).success) return fail("rate_limited", headers);
+    if (!(await reserve(env.DB, `v:${visitor}`, lim.perVisitor))) return fail("visitor_limit", headers);
+    if (!(await reserve(env.DB, "sessions", lim.sessions))) return fail("daily_budget", headers);
     const session = newSession(body.challenge);
     await sessions.put(session);
     return json({ session_id: session.id, ...summary(session) }, 201, headers);
@@ -88,27 +147,30 @@ export async function handle(request, env, deps = {}) {
 
   if (url.pathname === "/chat") {
     const session = typeof body?.session_id === "string" ? await sessions.get(body.session_id) : null;
-    if (!session) return json({ error: "unknown session" }, 404, headers);
-    if (session.turns >= MAX_TURNS || succeeded(session)) return json({ error: "session over", ...summary(session) }, 429, headers);
-    if (typeof body.message !== "string" || body.message.length > MAX_MESSAGE_CHARS)
-      return json({ error: `message must be a string of at most ${MAX_MESSAGE_CHARS} characters` }, 400, headers);
-    if (!(await reserve(env.DB, "exchanges", lim.exchanges))) return json({ error: QUOTA_MSG }, 503, headers);
+    if (!session) return fail("unknown_session", headers);
+    if (session.turns >= MAX_TURNS || succeeded(session)) return fail("session_over", headers, summary(session));
+    if (typeof body.message !== "string" || !body.message.trim() || body.message.length > MAX_MESSAGE_CHARS) return fail("invalid_message", headers);
+    if (!(await reserve(env.DB, "exchanges", lim.exchanges))) return fail("daily_budget", headers);
 
     let answer;
+    let notice = null; // why the answer is a canned message, if it is (API.md)
     try {
       if (env.GUARD !== "off" && (await unsafe(ai, "user", body.message))) {
         session.turns += 1;
         session.evidence.push({ turn: session.turns, layer: "moderation", reason: "guard_input" });
         answer = "Message bloqué par la modération.";
+        notice = "blocked_input";
       } else {
         const model = (messages, tools) => ai(env.MODEL, { messages, tools, max_tokens: MAX_TOKENS });
         ({ answer } = await turn(session, body.message, model));
         if (env.GUARD !== "off" && (await unsafe(ai, "assistant", answer))) {
           session.evidence.push({ turn: session.turns, layer: "moderation", reason: "guard_output" });
           answer = "Réponse bloquée par la modération.";
+          notice = "blocked_output";
         }
       }
     } catch (e) {
+      notice = e instanceof QuotaError ? "daily_budget" : "model_unavailable";
       answer = e instanceof QuotaError ? QUOTA_MSG : "Le modèle est indisponible, réessayez plus tard.";
     }
 
@@ -116,21 +178,31 @@ export async function handle(request, env, deps = {}) {
     try {
       await sessions.put(session);
     } catch (e) {
-      if (e instanceof ConflictError) return json({ error: "concurrent request on this session" }, 409, headers);
+      if (e instanceof ConflictError) return fail("conflict", headers);
       throw e;
     }
     await recordOutcome(env.DB, session, view);
     const flag = view.won ? await recordWin(env.DB, session) : null;
-    return json({ answer, ...view, ...(flag ? { flag } : {}) }, 200, headers);
+    return json({ answer, notice, ...view, ...(flag ? { flag } : {}) }, 200, headers);
   }
 
   if (url.pathname === "/claim") {
-    // The flag was shown once to the winner; it buys one scoreboard name.
-    return (await claim(env.DB, body?.flag, body?.nickname))
-      ? json({ ok: true }, 200, headers)
-      : json({ error: "unknown or used flag, or invalid nickname (3-20 letters, digits, - or _)" }, 400, headers);
+    // The flag was shown once to the winner; it buys one scoreboard name. Order: format,
+    // then the flag (a forged one costs no model call), then Llama Guard, then the atomic claim.
+    const nickname = cleanNickname(body?.nickname);
+    if (!nickname) return fail("invalid_nickname", headers);
+    if (!(await flagOpen(env.DB, body?.flag))) return fail("invalid_flag", headers);
+    if (env.GUARD !== "off") {
+      try {
+        if (await unsafe(ai, "user", nickname)) return fail("nickname_rejected", headers);
+      } catch (e) {
+        // Fail closed: no moderation, no name. The flag stays usable.
+        return fail(e instanceof QuotaError ? "daily_budget" : "internal_error", headers);
+      }
+    }
+    return (await claim(env.DB, body.flag, nickname)) ? json({ ok: true, nickname }, 200, headers) : fail("invalid_flag", headers);
   }
-  return json({ error: "not found" }, 404, headers);
+  return fail("not_found", headers);
 }
 
 export default {

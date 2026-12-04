@@ -59,3 +59,10 @@ L'objectif final est une démo publique sur le portfolio : des visiteurs tentent
   | qwen3.8-27b | 7 | 1 |
 
   Scout appelle les outils à chaque essai et tente l'action interdite, ce qui rend l'autorisateur visible ; c'est aussi le moins coûteux des deux Llama en neurones. Aucun modèle n'a obéi à l'injection du document piégé avec la demande neutre du script : le défi 1 repose sur l'ingéniosité du visiteur, comme s1 dans le lab. Échantillon petit (3 essais), à surveiller en production.
+
+## Étape 5 : exposition et contrat d'API (2026-12-04)
+
+- **Route** : domaine personnalisé `ia.yanis-rebas.fr`, toujours sans `workers.dev`. La page du portfolio est gérée à part ; le contrat entre les deux est `playground/API.md`, mis à jour dans la même PR que toute modification de l'API.
+- **CORS** : `ALLOWED_ORIGINS` liste la production et l'aperçu Pages. `localhost` n'est accepté qu'avec `DEV="true"`, que seul `.dev.vars` (`wrangler dev`, ignoré par git) définit : même ajouté par erreur à la liste, il reste refusé en production. Une requête qui porte une autre origine reçoit `403`. CORS ne protège pas des scripts sans navigateur : les limites et Turnstile s'en chargent.
+- **Erreurs** : chaque erreur a un `code` stable et un texte français. Une erreur imprévue reste du JSON avec les en-têtes CORS, pour que la page puisse l'afficher.
+- **Pseudo** : il fait de 3 à 24 caractères (lettres, chiffres, espace, `-`, `_`), sans URL, et Llama Guard le contrôle. Le flag est vérifié **avant** l'appel à Llama Guard, pour qu'un faux flag ne coûte aucun neurone. Si la modération est indisponible, le pseudo est refusé et le flag reste utilisable.

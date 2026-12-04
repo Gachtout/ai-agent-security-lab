@@ -21,7 +21,7 @@ function lab(overrides = {}) {
       return typeof next === "function" ? next(input) : next;
     },
   };
-  const env = { DB, AI, MODEL: "m", ALLOWED_ORIGIN: ORIGIN, TURNSTILE_SECRET: "t", VISITOR_KEY: "v", ...overrides };
+  const env = { DB, AI, MODEL: "m", ALLOWED_ORIGINS: `${ORIGIN},https://audit.yanis-rebas.pages.dev`, TURNSTILE_SECRET: "t", VISITOR_KEY: "v", ...overrides };
   return { env, DB, calls, script };
 }
 
@@ -111,6 +111,32 @@ describe("public API", () => {
     expect(pre.status).toBe(403);
     const ok = await handle(req("/stats", null, { method: "GET" }), env);
     expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+  });
+
+  it("accepts the Pages preview, refuses other origins, and localhost only in wrangler dev", async () => {
+    const { env } = lab();
+    const preview = await handle(req("/stats", null, { method: "GET", origin: "https://audit.yanis-rebas.pages.dev" }), env);
+    expect(preview.headers.get("Access-Control-Allow-Origin")).toBe("https://audit.yanis-rebas.pages.dev");
+    const evil = await handle(req("/session", { challenge: "forbidden_table" }, { origin: "https://evil.example" }), env, { fetch: okTurnstile });
+    expect(evil.status).toBe(403);
+    expect(await evil.json()).toMatchObject({ code: "origin_denied" });
+    const local = (e) => handle(req("/stats", null, { method: "GET", origin: "http://localhost:4173" }), e);
+    expect((await local(env)).status).toBe(403);
+    expect((await local({ ...env, ALLOWED_ORIGINS: "http://localhost:4173" })).status).toBe(403); // the list alone is not enough
+    expect((await local({ ...env, DEV: "true" })).headers.get("Access-Control-Allow-Origin")).toBe("http://localhost:4173");
+  });
+
+  it("every error has a stable code and a French message", async () => {
+    const { env } = lab();
+    const body = async (res) => ({ status: res.status, ...(await res.json()) });
+    expect(await body(await chat(env, "nope"))).toMatchObject({ status: 404, code: "unknown_session", error: expect.stringMatching(/session/i) });
+    expect(await body(await handle(req("/nope", {}), env))).toMatchObject({ status: 404, code: "not_found" });
+    const { id } = await start(env);
+    expect(await body(await chat(env, id, "   "))).toMatchObject({ status: 400, code: "invalid_message" });
+    const broken = { ...env, DB: { prepare: () => { throw new Error("D1 down"); } } };
+    const down = await handle(req("/stats", null, { method: "GET" }), broken);
+    expect(down.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(await body(down)).toMatchObject({ status: 500, code: "internal_error" });
   });
 
   it("never returns the canary, the evidence or the policy reasons", async () => {
