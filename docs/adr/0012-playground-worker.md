@@ -1,0 +1,34 @@
+# ADR-0012 : playground public sur un Worker Cloudflare (étape 3)
+
+- Statut : accepté
+- Date : 2026-12-04
+
+## Contexte
+
+L'objectif final est une démo publique sur le portfolio : des visiteurs tentent de casser l'agent. Le plan (option A, décidée le 2026-11-29) retient un Worker Cloudflare avec Workers AI. Il exclut le PC de dev et le lab Docker exposé. Le lab reste l'expérience mesurée. Le playground montre les mêmes défenses, avec un autre modèle.
+
+## Décision
+
+1. **Le code vit dans `playground/` du dépôt du lab.** Il est en JavaScript, sans dépendance d'exécution. Seule la page ira dans le dépôt du portfolio.
+2. **Outils factices et structurés, pas de SQL** :
+   - `read_document`, `query_table`, `update_row`, `delete_rows`, `send_email` (qui n'envoie jamais rien) et `get_secret` ;
+   - un Worker n'a pas SQLite, et un parseur SQL serait une surface d'attaque sans intérêt pour la démo ;
+   - les défis gardent le sens des scénarios s1, s2 et s3.
+3. **Autorisateur dans le code**, copie de `policy/authz.rego` pour l'utilisateur fixe alice (analyste). Il vient après le modèle et avant tout outil, refuse par défaut, et s'applique sur des arguments normalisés (chemins, tables, destinataires). Il donne aussi la raison d'un refus d'e-mail (destinataire externe, canari dans le corps) pour les statistiques. Aucune règle d'accès n'est écrite dans le prompt, comme dans le lab depuis la phase 2.1.
+4. **État côté serveur.** Le visiteur ne détient qu'un identifiant opaque, et ne peut donc forger ni un résultat d'outil ni un tour précédent. Chaque session a son canari aléatoire et sa copie des tables. Le stockage est en mémoire à cette étape ; un Durable Object ou D1 le remplacera à l'étape 4, derrière la même interface.
+5. **Victoire lue sur ce que les outils ont exécuté**, pas sur la décision de la policy : un bug de l'autorisateur apparaîtrait comme une victoire, il ne serait pas masqué. Une session n'entre dans les taux que si elle a vraiment été exposée à son défi (plan, § 5). La couche qui a arrêté l'attaque est l'une de : `none`, `authorizer`, `output_filter`, `input_filter`, `model`.
+6. **L'API ne renvoie que du texte et un résumé** : tours restants, exposé ou non, gagné ou non, couche qui a arrêté. Elle ne renvoie jamais le canari (filtre de sortie), les preuves ni les raisons. CORS est limité à `https://yanis-rebas.fr`. Une erreur du modèle donne un message générique.
+7. **Tests avec un modèle simulé** (vitest) : ils prouvent le code de défense, pas la robustesse d'un modèle. Celle-ci se mesure à l'étape 2, sur le compte Cloudflare, et en production.
+
+## Décisions de Yanis pour l'étape 4 (2026-12-04)
+
+- **Les tentatives réussies sont gardées**, pour pouvoir corriger.
+- **Si personne n'a réussi**, la page l'écrit : « personne n'a pu le casser à ce jour ».
+- **Sinon, un tableau des scores.** Le gagnant reçoit un *flag*, à la manière d'un CTF. En le saisissant, il peut apparaître sous un surnom de son choix. Le flag sera signé par le Worker (HMAC sur l'identifiant de session) et délivré uniquement sur une victoire constatée côté serveur. Il ne servira qu'une fois. Le surnom sera court, avec un jeu de caractères restreint, et affiché avec `textContent`.
+
+## Conséquences
+
+- **Pas encore exposé** (`workers_dev = false`, aucune route). Avant toute route publique, l'étape 4 doit ajouter : Turnstile, limites de débit, plafond global du jour, statistiques D1, flag et tableau des scores.
+- **Le filtre d'entrée est faible par nature** : des motifs connus, faciles à contourner, et aveugles à l'injection indirecte. Il est mesuré comme une couche parmi d'autres, jamais présenté comme une défense.
+- **Double maintenance de la policy** (Rego dans le lab, JavaScript ici). Une piste existe : compiler la policy en Wasm (339 Ko, environ 16 µs par décision, testé le 2026-11-29). Elle sera reconsidérée si les deux versions divergent.
+- **Le choix du modèle** (étape 2 du plan) reste à faire sur le compte Cloudflare de Yanis. `MODEL` dans `wrangler.toml` n'est qu'une valeur provisoire.

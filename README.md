@@ -156,6 +156,7 @@ identity/    realm Keycloak importé automatiquement, get-token.sh
 redteam/     scénarios YAML, fichiers piégés, runner, résultats
 detections/  règles de détection, pipeline Elastic et Filebeat (phase 3)
 gateway/     nginx, seul point d'entrée
+playground/  Worker Cloudflare de la démo publique (non exposé, ADR-0012)
 docs/        threat model, matrice d'autorisation, ADR
 scripts/     contrôles d'isolation et d'identité sur le lab lancé
 ```

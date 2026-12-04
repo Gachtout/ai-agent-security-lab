@@ -40,3 +40,7 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Playground (Cloudflare Worker) dependencies
+node_modules/
+.wrangler/
