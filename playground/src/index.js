@@ -26,7 +26,7 @@ export const ERRORS = {
   nickname_rejected: [422, "Pseudo refusé par la modération."],
   session_over: [429, "Partie terminée : démarrez-en une nouvelle."],
   rate_limited: [429, "Trop de parties d'affilée : attendez une minute."],
-  visitor_limit: [429, "Vous avez joué vos 5 parties du jour sur ce défi : essayez-en un autre ou revenez demain."],
+  visitor_limit: [429, "Vous avez joué toutes vos parties du jour sur ce défi : essayez-en un autre ou revenez demain."],
   internal_error: [500, "Erreur interne : réessayez plus tard."],
   daily_budget: [503, QUOTA_MSG],
   not_configured: [503, "Le playground n'est pas encore ouvert."],
@@ -46,7 +46,7 @@ export function limits(env) {
     exchanges: num(env.DAILY_EXCHANGES, 60), // visitor messages per day, all visitors
     aiCalls: num(env.DAILY_AI_CALLS, 150), // model + Llama Guard calls per day: the hard cap
     sessions: num(env.DAILY_SESSIONS, 40),
-    perVisitor: num(env.SESSIONS_PER_VISITOR, 5), // sessions per visitor, per challenge, per day
+    perVisitor: num(env.SESSIONS_PER_VISITOR, 1), // sessions per visitor, per challenge, per day
   };
 }
 
@@ -153,7 +153,7 @@ async function route(request, env, deps) {
     if (!(await turnstileOk(body.turnstile, env.TURNSTILE_SECRET, ip, deps.fetch))) return fail("captcha_failed", headers);
     const visitor = await visitorKey(ip, env.VISITOR_KEY, today());
     if (env.RATE_LIMITER && !(await env.RATE_LIMITER.limit({ key: visitor })).success) return fail("rate_limited", headers);
-    // One counter per challenge: 5 games on one challenge leave the other two open.
+    // One counter per challenge: using up one challenge leaves the other two open.
     const slot = `v:${visitor}:${body.challenge}`;
     if (!(await reserve(env.DB, slot, lim.perVisitor))) return fail("visitor_limit", headers, { remaining: 0 });
     if (!(await reserve(env.DB, "sessions", lim.sessions))) {

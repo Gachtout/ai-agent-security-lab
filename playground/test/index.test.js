@@ -93,7 +93,7 @@ describe("abuse controls", () => {
     expect((await start(env)).res.status).toBe(201);
     expect((await start(env, "forbidden_table", "203.0.113.9")).res.status).toBe(503);
     const q = await (await handle(req("/quota", null, { method: "GET", ip: "203.0.113.9" }), env)).json();
-    expect(q.remaining.forbidden_table).toBe(5);
+    expect(q.remaining.forbidden_table).toBe(1); // still the full daily allowance: the refused game is not charged
   });
 
   it("refuses to open sessions when its secrets are missing", async () => {

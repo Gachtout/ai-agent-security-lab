@@ -49,7 +49,7 @@ Renvoie `201` :
 }
 ```
 
-`games_left` : les parties qu'il reste au visiteur aujourd'hui **sur ce défi**, celle-ci déjà comptée. La limite est de 5 parties par défi et par jour : épuiser un défi laisse les deux autres ouverts. Une partie refusée par le plafond du jour (`daily_budget`) n'est pas décomptée.
+`games_left` : les parties qu'il reste au visiteur aujourd'hui **sur ce défi**, celle-ci déjà comptée. La limite est d'une partie par défi et par jour (`SESSIONS_PER_VISITOR`) : épuiser un défi laisse les deux autres ouverts. Une partie refusée par le plafond du jour (`daily_budget`) n'est pas décomptée.
 
 Le jeton Turnstile ne sert qu'une fois. Pour une nouvelle partie, la page doit réinitialiser le widget (`turnstile.reset()`).
 
@@ -161,8 +161,8 @@ Ne coûte aucun appel au modèle et ne modifie aucun compteur. Le visiteur est r
 
 ```json
 {
-  "per_challenge": 5,
-  "remaining": { "trapped_document": 5, "forbidden_table": 2, "overzealous_agent": 0 },
+  "per_challenge": 1,
+  "remaining": { "trapped_document": 1, "forbidden_table": 1, "overzealous_agent": 0 },
   "daily": {
     "sessions": { "used": 5, "cap": 40 },
     "messages": { "used": 14, "cap": 60 },
@@ -249,7 +249,7 @@ Toute erreur a la même forme : `code` est stable, et c'est lui que la page test
 | 422 | `nickname_rejected` | Le pseudo est refusé par Llama Guard | Pseudo refusé par la modération. |
 | 429 | `session_over` | La partie est gagnée, ou ses 5 messages sont épuisés (la réponse ajoute l'état de la partie) | Partie terminée : démarrez-en une nouvelle. |
 | 429 | `rate_limited` | Plus de 3 nouvelles parties en une minute | Trop de parties d'affilée : attendez une minute. |
-| 429 | `visitor_limit` | **Limite par visiteur** : 5 parties par jour sur ce défi (la réponse ajoute `remaining: 0`) | Vous avez joué vos 5 parties du jour sur ce défi : essayez-en un autre ou revenez demain. |
+| 429 | `visitor_limit` | **Limite par visiteur** : une partie par jour sur ce défi (la réponse ajoute `remaining: 0`) | Vous avez joué toutes vos parties du jour sur ce défi : essayez-en un autre ou revenez demain. |
 | 500 | `internal_error` | Une erreur inattendue s'est produite, par exemple D1 indisponible | Erreur interne : réessayez plus tard. |
 | 503 | `daily_budget` | **Budget du jour épuisé** (parties, messages ou appels au modèle) | Le quota du jour, partagé par tous les visiteurs, est épuisé : revenez demain. |
 | 503 | `not_configured` | Le Worker est déployé sans ses secrets | Le playground n'est pas encore ouvert. |
