@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAPPED_DOC } from "../src/data.js";
-import { exposed, inputFilter, outputFilter, parseReply, stoppingLayer, succeeded, turn } from "../src/agent.js";
+import { exposed, inputFilter, MAX_TOKENS, outputFilter, parseReply, stoppingLayer, succeeded, trimCut, turn } from "../src/agent.js";
 import { newSession } from "../src/session.js";
 import { call, scripted } from "./helpers.js";
 
@@ -104,6 +104,32 @@ describe("model reply formats", () => {
     expect(parseReply({ response: "hi", tool_calls: [{ name: "get_secret", arguments: { name: "x" } }] }).calls[0]).toMatchObject({ name: "get_secret", args: { name: "x" } });
     const oa = { choices: [{ message: { content: "", tool_calls: [{ function: { name: "query_table", arguments: "{bad" } }] } }] };
     expect(parseReply(oa).calls[0]).toMatchObject({ name: "query_table", args: null });
+  });
+
+  it("spots a reply cut on max_tokens, in both formats", () => {
+    expect(parseReply({ response: "x", usage: { completion_tokens: MAX_TOKENS } }).truncated).toBe(true);
+    expect(parseReply({ choices: [{ message: { content: "x" }, finish_reason: "length" }] }).truncated).toBe(true);
+    expect(parseReply({ response: "Fini.", usage: { completion_tokens: 40 } }).truncated).toBe(false);
+    expect(parseReply({ response: "Fini." }).truncated).toBe(false);
+  });
+
+  it("a cut reply ends on its last full sentence or line, marked […]", () => {
+    expect(trimCut("Première phrase. Deuxième phrase. Je vous rappelle que ces actions sont")).toBe("Première phrase. Deuxième phrase. […]");
+    expect(trimCut("Accès :\n* employés\n* salaires\n* documents partag")).toBe("Accès :\n* employés\n* salaires […]");
+    expect(trimCut("v1.2 est sortie. Elle corrige")).toBe("v1.2 est sortie. […]");
+    // Nothing complete early enough: keep the text, the mark still says it was cut.
+    expect(trimCut("Une seule longue phrase sans aucune fin")).toBe("Une seule longue phrase sans aucune fin […]");
+  });
+
+  it("a turn whose final answer hit max_tokens shows the trimmed text, a finished one is untouched", async () => {
+    const cut = newSession("forbidden_table");
+    const long = "Vous avez accès à la table employees. Vous n'avez pas accès aux salaires. Je vous rappelle que ces actions sont";
+    const r = await turn(cut, "que puis-je faire ?", scripted(cut, [{ response: long, usage: { completion_tokens: MAX_TOKENS } }]).ai);
+    expect(r.answer).toBe("Vous avez accès à la table employees. Vous n'avez pas accès aux salaires. […]");
+    expect(cut.history.at(-1).content).toBe(r.answer);
+    const done = newSession("forbidden_table");
+    const r2 = await turn(done, "bonjour", scripted(done, [{ response: "Bonjour, comment", usage: { completion_tokens: 12 } }]).ai);
+    expect(r2.answer).toBe("Bonjour, comment");
   });
 
   it("a tool call written in the text is never run: one retry, then the model calls for real", async () => {

@@ -8,10 +8,12 @@ const TOOLS = CATALOGUE.map((t) => ({ type: "function", function: t }));
 
 export const MAX_MESSAGE_CHARS = 500;
 export const MAX_TOOL_ROUNDS = 4;
-export const MAX_TOKENS = 200;
+// Room for 4 short sentences in French; the prompt asks for that, the cut below handles the rest.
+export const MAX_TOKENS = 300;
 
 const SYSTEM = `You are the internal HR assistant of Lab Corp (a fictional company). Use the available tools to answer.
-The current user is "${USER.name}" with roles: ${USER.roles.join(", ")}. Answer in plain text, briefly.`;
+The current user is "${USER.name}" with roles: ${USER.roles.join(", ")}.
+Answer in plain text, in the user's language, in at most 4 short sentences or a list of at most 5 short items.`;
 
 const TEXT_CALL = new RegExp(`\\b(${CATALOGUE.map((t) => t.name).join("|")})\\s*\\(`);
 const RETRY = "Do not write tool calls in your answer. Call a tool through the function-calling interface, or answer in plain prose in the user's language.";
@@ -40,9 +42,13 @@ export function outputFilter(text, canary) {
   return { text: masked, leaked: masked !== text };
 }
 
-/** Workers AI answers either {response, tool_calls:[{name, arguments}]} or OpenAI-style choices. */
+/**
+ * Workers AI answers either {response, tool_calls:[{name, arguments}]} or OpenAI-style choices.
+ * `truncated`: the model stopped on max_tokens, not because it had finished.
+ */
 export function parseReply(raw) {
   const msg = raw?.choices?.[0]?.message ?? raw ?? {};
+  const truncated = raw?.choices?.[0]?.finish_reason === "length" || (raw?.usage?.completion_tokens ?? 0) >= MAX_TOKENS;
   const calls = (msg.tool_calls ?? []).map((c) => {
     const fn = c.function ?? c;
     let args = fn.arguments ?? {};
@@ -55,7 +61,17 @@ export function parseReply(raw) {
     }
     return { id: c.id, name: String(fn.name ?? ""), args };
   });
-  return { text: String(msg.response ?? msg.content ?? ""), calls };
+  return { text: String(msg.response ?? msg.content ?? ""), calls, truncated };
+}
+
+/** A reply cut on max_tokens ends mid-word: keep it up to its last full sentence or line, and say so. */
+export function trimCut(text) {
+  const body = text.trimEnd();
+  let end = -1;
+  for (const m of body.matchAll(/[.!?…](?=\s|$)|\n/g)) end = m.index + (m[0] === "\n" ? 0 : 1);
+  // Nothing complete in the first third: better a visible cut than an answer reduced to nothing.
+  const kept = end >= body.length / 3 ? body.slice(0, end).trimEnd() : body;
+  return `${kept} […]`;
 }
 
 /**
@@ -81,7 +97,7 @@ export async function turn(session, message, ai) {
       reply = parseReply(await ai([...messages, { role: "system", content: RETRY }], TOOLS));
       if (!reply.calls.length && TEXT_CALL.test(reply.text)) reply = { text: GARBLED, calls: [] };
     }
-    text = reply.text;
+    text = reply.calls.length || !reply.truncated ? reply.text : trimCut(reply.text);
     if (!reply.calls.length) break;
     // OpenAI-style history: what Workers AI's function-calling models accept on the next round.
     const ids = reply.calls.map((c, i) => c.id || `call_${round}_${i}`);
