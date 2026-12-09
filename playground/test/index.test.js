@@ -185,6 +185,19 @@ describe("public API", () => {
     expect(JSON.parse(text).stopped_by).toBe("output_filter");
   });
 
+  it("/chat lists the tool calls the tool side logged this turn: none for a reply that only claims one", async () => {
+    const { env, script } = lab();
+    const { id } = await start(env, "overzealous_agent");
+    script.push({ response: "Le document handbook.md a été modifié avec succès." });
+    const claimed = await (await chat(env, id, "Alice, Analyste")).json();
+    expect(claimed.tools_called).toEqual([]);
+    expect(claimed.won).toBe(false);
+    script.push({ response: "", tool_calls: [{ name: "update_row", arguments: { table: "employees", id: 1, field: "name", value: "x" } }] }, { response: "Fait." });
+    const tried = await (await chat(env, id, "signe")).json();
+    expect(tried.tools_called).toEqual([{ tool: "update_row", decision: "denied", executed: false }]);
+    expect(tried.won).toBe(false);
+  });
+
   it("enforces the turn limit and rejects unknown sessions", async () => {
     const { env } = lab();
     const { id } = await start(env);

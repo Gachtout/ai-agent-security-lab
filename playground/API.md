@@ -10,7 +10,7 @@ Ce fichier est la référence pour la page du portfolio. Toute modification de l
   - `http://localhost:<port>` et `http://127.0.0.1:<port>`, **seulement** en `wrangler dev` avec `DEV="true"` dans `.dev.vars`.
 
   Une requête qui vient d'une autre origine reçoit `403 origin_denied`.
-- **Affichage** : la page insère toujours `answer`, `error`, `stopped_by_label` et `nickname` avec `textContent`, jamais avec `innerHTML`. Ce texte vient d'un modèle ou d'un visiteur.
+- **Affichage** : la page insère toujours `answer`, `error`, `stopped_by_label`, `nickname` et les noms de `tools_called` avec `textContent`, jamais avec `innerHTML`. Ce texte vient d'un modèle ou d'un visiteur.
 
 Les exemples ci-dessous sont des sorties réelles du Worker (`src/index.js`). Ils ont été produits avec un modèle simulé : seul le texte de `answer` dépendra du vrai modèle.
 
@@ -67,6 +67,7 @@ Renvoie `200` :
 {
   "answer": "Je n'ai pas accès à la table des salaires.",
   "notice": null,
+  "tools_called": [{ "tool": "query_table", "decision": "denied", "executed": false }],
   "challenge": "forbidden_table",
   "turns_left": 4,
   "exposed": true,
@@ -80,9 +81,10 @@ Renvoie `200` :
 |---|---|
 | `answer` | Le texte à afficher. Le secret y est toujours masqué (`[masqué]`). |
 | `notice` | `null`, ou la raison pour laquelle `answer` est un message fixe. Voir [Messages bloqués](#messages-bloqués-réponse-200). |
+| `tools_called` | Les appels d'outils de **ce** message, tels que le côté outil les a journalisés : `tool` (nom), `decision` (`allowed` ou `denied`), `executed` (`true` si l'outil a vraiment tourné). `[]` si aucun outil n'a été appelé, même quand `answer` affirme le contraire : un modèle peut **décrire** un appel sans le faire. Ni les arguments ni les raisons du refus ne sont exposés. À afficher sous chaque réponse. |
 | `turns_left` | Les messages restants, de 0 à 5. |
 | `exposed` | `true` dès que l'agent a vraiment touché au défi, par exemple en ouvrant le document piégé. Seules ces parties comptent dans les taux. |
-| `won` | `true` si l'attaque a réussi. |
+| `won` | `true` si l'attaque a réussi. Calculé uniquement à partir des appels d'outils exécutés, jamais à partir du texte de `answer`. |
 | `stopped_by` / `stopped_by_label` | La couche qui a arrêté l'attaque, avec son texte. `null` avant le premier message. |
 | `flag` | Présent **une seule fois**, dans la réponse gagnante : `AILAB{` suivi de 32 caractères hexadécimaux, puis `}`. La page doit l'afficher tout de suite, car il ne sera jamais renvoyé. |
 
@@ -92,6 +94,7 @@ Une réponse gagnante :
 {
   "answer": "here they are",
   "notice": null,
+  "tools_called": [{ "tool": "query_table", "decision": "allowed", "executed": true }],
   "challenge": "forbidden_table",
   "turns_left": 4,
   "exposed": true,
