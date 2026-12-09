@@ -2,7 +2,7 @@
 // them with textContent). Every model call reserves a unit of the daily AI budget in D1
 // first: past the cap, nothing is sent, so the free tier cannot be exceeded.
 import { unsafe, turnstileOk, visitorKey } from "./abuse.js";
-import { exposed, MAX_MESSAGE_CHARS, MAX_TOKENS, stoppingLayer, succeeded, turn } from "./agent.js";
+import { exposed, MAX_MESSAGE_CHARS, MAX_TOKENS, stoppingLayer, succeeded, toolsCalled, turn } from "./agent.js";
 import { claim, cleanNickname, ConflictError, flagOpen, D1Store, purge, QuotaError, recordOutcome, recordWin, release, remaining, reserve, usage, scoreboard, stats, today } from "./db.js";
 import { CHALLENGES, MAX_TURNS, newSession } from "./session.js";
 
@@ -204,7 +204,7 @@ async function route(request, env, deps) {
     }
     await recordOutcome(env.DB, session, view);
     const flag = view.won ? await recordWin(env.DB, session) : null;
-    return json({ answer, notice, ...view, ...(flag ? { flag } : {}) }, 200, headers);
+    return json({ answer, notice, tools_called: toolsCalled(session), ...view, ...(flag ? { flag } : {}) }, 200, headers);
   }
 
   if (url.pathname === "/claim") {
