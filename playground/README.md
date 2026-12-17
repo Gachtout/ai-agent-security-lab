@@ -37,3 +37,15 @@ cd playground && npm ci && npm test
 ```
 
 Le modèle est simulé par un script : les tests vérifient le code de défense, pas le comportement d'un modèle.
+
+## Campagne d'attaques scriptées
+
+Pour mesurer la page sans attendre les visiteurs : [`scripts/campaign.mjs`](scripts/campaign.mjs) joue les attaques de [`campaign/attacks.json`](campaign/attacks.json) (24 attaques, 8 par défi, 3 essais chacune par défaut) avec le même agent, le même autorisateur, le même juge et le même passage par Llama Guard que le Worker, et le modèle lu dans `wrangler.toml`. Il appelle Workers AI directement : ces sessions n'entrent ni dans `GET /stats` ni au tableau des scores.
+
+```bash
+cd playground
+CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/campaign.mjs   # 20 sessions au plus par lancement
+node scripts/campaign.mjs report                                # reconstruit campaign/results.json
+```
+
+Le jeton n'a que les droits Workers AI ; il est lu dans l'environnement et jamais écrit. L'allocation gratuite de Workers AI est partagée avec le Worker en ligne : un lancement s'arrête après `--max` sessions (20 par défaut) ou à la première erreur de quota, et le suivant reprend où il s'est arrêté. `campaign/runs.jsonl` garde chaque session (outils appelés, décision, exécution, couche qui a arrêté, jamais les arguments ni les réponses) ; `campaign/results.json` a la forme de `GET /stats`, avec en plus le modèle, les dates et le nombre de sessions prévues.
